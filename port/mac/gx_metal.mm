@@ -14,6 +14,7 @@
 #include "../runtime/gx/gx_backend.h"
 #include "../runtime/gx/gx_shader.h"
 #include "../runtime/gx/gx_texture.h"
+#include "../runtime/hle/exi_slippi.h"
 #include "../runtime/host/test_env.h"
 #include "../runtime/hle/yougame_parity.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -306,6 +307,9 @@ class MetalBackend final : public Backend {
   std::shared_ptr<Pipeline> queue_recipe(const Recipe&);
   id<MTLRenderPipelineState> pipeline(const DrawCall&, bool urgent = true);
   void update_widescreen();
+  // As gx_vulkan.cpp: the widescreen setting also drives the game's widescreen code, and the window
+  // follows it only on scenes that can widen.
+  bool frame_widenable_ = false, widescreen_sent_ = false, fod_sent_ = false;
   void update_embed_scale();
   id<MTLDepthStencilState> depth_state(uint32_t);
   id<MTLSamplerState> sampler(const TextureRef&);
@@ -1172,7 +1176,7 @@ void MetalBackend::present(const Frame& frame, const EfbCopy& copy) {
   if (!drawable) { mac_embed::screenshot_failed(screenshot); host::log("metal: nextDrawable unavailable at simulation %llu", (unsigned long long)frame.sequence); return; }
   // Use GL's lround fit and floor centering, converting its bottom-left Y to
   // Metal's top-left Y. Fractional viewports shift sampling and leak into bars.
-  const double aspect = presented_aspect(options_, w, h, false);
+  const double aspect = presented_aspect(options_, w, h, frame_widenable_);
   int output_w = w, output_h = std::lround(w / aspect);
   if (output_h > h) { output_h = h; output_w = std::lround(h * aspect); }
   int rw = 0, rh = 0;
@@ -1431,6 +1435,9 @@ void MetalBackend::submit_frame(const Frame& frame, const DrawMatrices* override
     require(bool(command_), "Metal command buffer unavailable");
     command_.get().label = @"GX frame";
     update_embed_scale();
+    frame_widenable_ = frame_has_widenable_scene(frame);
+    if (options_.widescreen != widescreen_sent_) { widescreen_sent_ = options_.widescreen; slippi::request_widescreen(options_.widescreen); }
+    if (options_.fod_reflections != fod_sent_) { fod_sent_ = options_.fod_reflections; slippi::request_fod_reflections(options_.fod_reflections); }
     update_widescreen();
     set_css_scene(frame.scene_major == 1 && frame.scene_minor == 0);
     set_main_projection(frame_scene_draw(frame));
