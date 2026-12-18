@@ -103,6 +103,7 @@ def main():
     sources += [Path('port/mac/audio_coreaudio.cpp'), Path('port/mac/coreaudio_out.cpp')]
     sources.append(Path('port/mac/video_export_mac.cpp'))
     sources += [Path('port/mac/embed_mac.mm')]
+    sources += [Path('port/mac/gx_metal.mm')]   # the Metal backend (Settings > Graphics backend > Metal)
     sources += sorted(Path('port/third_party/enet').glob('*.c'))
     sources += sorted(Path('port/third_party/monocypher').glob('*.c'))
     # Voice chat's codec (port/cmake/opus.cmake): libopus 1.5.2, float, plain C.
@@ -151,7 +152,7 @@ def main():
         if source.name == 'coreaudio_out.cpp':
             # CoreAudio's headers must not see the Win32 compatibility typedefs either.
             opts = [*flags, '-std=c++17']
-        if source.name == 'embed_mac.mm':
+        if source.name in ('embed_mac.mm', 'gx_metal.mm'):
             # AppKit must not see the Win32 compatibility typedefs/macros.
             opts = [*flags, '-std=c++17', '-fblocks', '-fno-objc-arc',
                     '-I'+str(SDL/'include'), '-I'+str(SDL/'include/SDL2')]
@@ -199,7 +200,7 @@ def main():
         library.unlink()  # ar must not retain objects removed from the source list
     subprocess.run(['/usr/bin/ar', 'rcs', str(library), *[p for p in paths if p not in app_objects]], check=True)
     subprocess.run(['/usr/bin/clang++',*flags,*app_objects,str(library),'-L'+str(SDL/'lib'),'-lSDL2-2.0.0','-lcurl','-liconv',
-                    '-framework','OpenGL','-framework','AppKit','-framework','AudioToolbox','-framework','CoreAudio','-framework','CoreGraphics','-framework','Security',
+                    '-framework','OpenGL','-framework','AppKit','-framework','AudioToolbox','-framework','CoreAudio','-framework','Metal','-framework','QuartzCore','-framework','CoreGraphics','-framework','Security',
                     '-framework','CoreServices','-framework','CoreFoundation','-Wl,-pagezero_size,0x10000',
                     '-Wl,-rpath,@executable_path/../Frameworks','-Wl,-rpath,'+str(SDL/'lib'),
                     '-o',str(BUILD/'MeleeUnlocked')],check=True)

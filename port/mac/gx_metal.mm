@@ -10,6 +10,7 @@
 #include "embed_mac.h"
 #include "embed_mac_pixels.h"
 #include "embed_mac_screenshot.h"
+#include "gx_metal_embed.h"
 #include "../runtime/gx/gx_backend.h"
 #include "../runtime/gx/gx_shader.h"
 #include "../runtime/gx/gx_texture.h"
