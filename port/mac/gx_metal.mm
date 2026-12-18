@@ -306,7 +306,7 @@ class MetalBackend final : public Backend {
   void init_utilities();
   Object<id<MTLRenderPipelineState>> startup_pipeline(id<MTLFunction>, id<MTLFunction>, MTLPixelFormat,
                                                       bool, uint32_t = 0x18, bool = false);
-  void load_recipes();
+  bool load_recipes();
   std::shared_ptr<Pipeline> queue_recipe(const Recipe&);
   id<MTLRenderPipelineState> pipeline(const DrawCall&, bool urgent = true);
   void update_widescreen();
@@ -378,6 +378,7 @@ class MetalBackend final : public Backend {
   std::unordered_map<PipelineKey, std::shared_ptr<Pipeline>, PipelineHash> pipelines_;
   std::shared_ptr<Compiler> compiler_ = std::make_shared<Compiler>();
   bool sync_shaders_ = false;
+  Clock::duration pipeline_grace_{};
   std::vector<std::thread> workers_;
   void stop_compiler();
 };
@@ -526,7 +527,7 @@ MetalBackend::MetalBackend(SDL_Window* window, int width, int height, const Rend
     host::log("metal: shader mode: %s", sync_shaders_ ? "synchronous (diagnostic; wait for worker, no fallback)" : "asynchronous (non-blocking fallback)");
     host::log("metal: %s | EFB x%d | 12 startup fallback pipelines; GX pipelines compile on worker", device_.get().name.UTF8String, scale_);
     update_widescreen();
-    load_recipes();
+    const bool imported_gl = load_recipes();
     host::log("metal: compiler workers 4; shared stages/functions; demand-priority queue");
     try {
       for (unsigned i = 0; i < 4; ++i) {
@@ -544,6 +545,18 @@ MetalBackend::MetalBackend(SDL_Window* window, int width, int height, const Rend
           { std::lock_guard<std::mutex> lock(context->mutex_); --context->active_; }
           throw;
         }
+      }
+      // A GL import can translate many stages. Give workers a bounded head
+      // start before gameplay. Warm starts and live draws never wait here.
+      if (imported_gl) {
+        const auto start = Clock::now();
+        std::unique_lock<std::mutex> lock(compiler_->mutex_);
+        compiler_->wake_.wait_for(lock, std::chrono::seconds(3), [&] {
+          return compiler_->built_.load() + compiler_->failed_.load() >= pipelines_.size();
+        });
+        lock.unlock();
+        host::log("metal: GL import built %u of %zu pipelines in %.1f ms",
+                  compiler_->built_.load(), pipelines_.size(), milliseconds(start));
       }
     } catch (...) { stop_compiler(); throw; }
   }
@@ -802,7 +815,7 @@ void Compiler::build(const Job& job, id<MTLBinaryArchive> archive) {
   job.result->state = completion->pipeline;
   job.result->error = completion->error;
 }
-void MetalBackend::load_recipes() {
+bool MetalBackend::load_recipes() {
   auto load = [&](const std::filesystem::path& path, bool allow_gl_seed) {
     const auto bytes = shader_translation::read_text(path);
     uint64_t magic = 0;
@@ -823,7 +836,8 @@ void MetalBackend::load_recipes() {
       host::log("metal: ignoring incompatible %s recipes", gl_seed ? "GL seed" : "cached"); return false;
     }
     uint64_t rejected = 0;
-    for (uint64_t i = 0; i < count; ++i) {
+    const auto before = pipelines_.size();
+    for (uint64_t i = 0; i < count && pipelines_.size() < 16384; ++i) {
       Recipe recipe{};
       if (gl_seed) {
         GLRecipe legacy{};
@@ -845,8 +859,8 @@ void MetalBackend::load_recipes() {
     if (rejected) host::log("metal: skipped %llu invalid recipe records in %s",
       (unsigned long long)rejected, path.c_str());
     host::log("metal: queued %zu %s pipeline recipes before guest startup (%llu source records)",
-      pipelines_.size(), gl_seed ? "GL seed" : "cached", (unsigned long long)count);
-    return count != rejected;
+      pipelines_.size() - before, gl_seed ? "GL seed" : "cached", (unsigned long long)count);
+    return pipelines_.size() > before;
   };
   const char* root = std::getenv("MELEE_SHADER_SEED");
   if (root && *root) {
@@ -856,13 +870,19 @@ void MetalBackend::load_recipes() {
   }
   compiler_->seed_cache_ = seed_cache_;
   if (!seed_cache_.empty()) host::log("metal: MSL seed directory %s", seed_cache_.c_str());
-  if (load(cache_ / "recipes.bin", false)) return;
+  const bool cached = load(cache_ / "recipes.bin", false);
+  // Fill gaps in the player's Metal cache with local GL draw states at
+  // this EFB scale. queue_recipe deduplicates them against native entries.
+  const auto gl_dir = "gx-gl410-v2-s" + std::to_string(scale_);
+  if (!root) return load(cache_.parent_path() / gl_dir / "recipes.bin", true);
+  if (cached) return false;
   // Like GL, an empty value explicitly disables the bundle seed. This is a
   // normal startup input, not a diagnostic override suppressed by vanilla-only.
-  if (!root || !*root) { host::log("metal: GL seed disabled; no cached recipes"); return; }
-  if (!seed_cache_.empty() && load(seed_cache_ / "recipes.bin", true)) return;
-  const auto seed = std::filesystem::path(root) / ("gx-gl410-v2-s" + std::to_string(scale_)) / "recipes.bin";
+  if (!*root) { host::log("metal: GL seed disabled; no cached recipes"); return false; }
+  if (!seed_cache_.empty() && load(seed_cache_ / "recipes.bin", true)) return false;
+  const auto seed = std::filesystem::path(root) / gl_dir / "recipes.bin";
   if (!load(seed, true)) host::log("metal: no usable GL seed recipes at %s", seed.c_str());
+  return false;
 }
 void Compiler::save_recipes() {
   std::vector<Recipe> recipes;
@@ -902,8 +922,21 @@ id<MTLRenderPipelineState> MetalBackend::pipeline(const DrawCall& draw, bool urg
   const auto result = queue_recipe(recipe);
   if (result->ready.load(std::memory_order_acquire) && result->state) return result->state.get();
   if (urgent) {
-    int64_t unset = 0; result->first_demand.compare_exchange_strong(unset, clock_ticks());
+    int64_t unset = 0;
+    const bool first = result->first_demand.compare_exchange_strong(unset, clock_ticks());
     result->last_frame.store(submitted_ + 1); result->demand_draws.fetch_add(1);
+    // New blend variants often finish in a fraction of a millisecond when
+    // both shader stages are hot. Share one deadline budget across all new
+    // pipelines this frame. Never wait again on a slow translation.
+    if (first && !sync_shaders_ && pipeline_grace_ > Clock::duration::zero()) {
+      const auto start = Clock::now();
+      std::unique_lock<std::mutex> lock(compiler_->mutex_);
+      const bool ready = compiler_->wake_.wait_until(lock, start + pipeline_grace_, [&] {
+        return result->ready.load(std::memory_order_acquire);
+      });
+      pipeline_grace_ -= Clock::now() - start;
+      if (ready && result->state) return result->state.get();
+    }
   }
   if (urgent && sync_shaders_) {
     // Pixel comparisons must exercise the generated material/lighting/TEV
@@ -1447,6 +1480,7 @@ void MetalBackend::submit_frame(const Frame& frame, const DrawMatrices* override
     const auto start = Clock::now();
     phases_ = {};
     const auto fallback_before = fallback_draws_;
+    pipeline_grace_ = std::chrono::microseconds(600);
     const auto built_before = compiler_->built_.load();
     slot_ = &slots_[submitted_++ % 3];
     const auto wait = Clock::now();

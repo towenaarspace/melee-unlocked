@@ -63,7 +63,7 @@ uint16_t g_device_samples = 0;
 double g_phase = 0.0, g_rate = 1.0, g_fill_average = 0.0, g_skew = 0.0;
 bool g_priming = true;
 float g_last_output[2] = {0, 0};
-size_t g_target_frames = SAMPLE_RATE * 40 / 1000;
+std::atomic<bool> g_callback_ready{false};
 std::vector<int16_t> g_mix;
 
 FILE* g_trace = [] {
@@ -113,8 +113,10 @@ void render(float* out, size_t frames) {
   const uint64_t write = g_ring_write.load(std::memory_order_acquire);
   uint64_t read = g_ring_read.load(std::memory_order_relaxed);
   const size_t fill = (size_t)(write - read);
+  // The slider can change while this callback runs. Use one snapshot per period.
+  const size_t target = SAMPLE_RATE * g_target_ms.load(std::memory_order_relaxed) / 1000;
   if (g_priming) {
-    if (fill < g_target_frames + (size_t)g_sinc.taps) {   // not enough queued yet: silence, no underrun counted
+    if (fill < target + (size_t)g_sinc.taps) {   // not enough queued yet: silence, no underrun counted
       std::memset(out, 0, frames * 2 * sizeof(float));
       return;
     }
@@ -123,7 +125,7 @@ void render(float* out, size_t frames) {
   // The clock correction: a slow average of the fill against the target nudges the ratio within
   // MAX_RATE_SHIFT, and a learned skew carries the steady part (the two crystals' difference).
   g_fill_average += (fill - g_fill_average) * 0.01;
-  const double error = (g_fill_average - (double)g_target_frames) / std::max<double>(g_target_frames, 1.0);
+  const double error = (g_fill_average - (double)target) / target;
   g_skew = std::clamp(g_skew + error * 1e-6, -MAX_SKEW, MAX_SKEW);
   const double shift = std::clamp(error * 0.004, -MAX_RATE_SHIFT, MAX_RATE_SHIFT);
   g_rate = (1.0 + g_skew + shift) * g_speed.load(std::memory_order_relaxed);
@@ -158,6 +160,11 @@ void render(float* out, size_t frames) {
 }
 
 void callback(float* out, size_t frames) {
+  // AudioOutputUnitStart can call back before open() returns the device rate.
+  if (!g_callback_ready.load(std::memory_order_acquire)) {
+    std::fill_n(out, frames * 2, 0.0f);
+    return;
+  }
   render(out, frames);
 #ifndef MELEE_NO_SLIPPI
   slippi::jukebox::mix(out, frames, output_volume() / 100.0, (double)g_device_rate / g_rate, g_device_rate);
@@ -171,6 +178,7 @@ void callback(float* out, size_t frames) {
 // Mac modes: 0 Auto (256-frame periods, a 32 ms queue), 1 Low latency (128-frame periods, the queue
 // set by the slider). The Windows-only modes saved in a shared settings file play as Auto.
 bool open_device() {
+  g_callback_ready.store(false, std::memory_order_release);
   const int mode = g_requested_mode.load();
   const uint32_t period = mode == 1 ? 128 : 256;
   mac_audio::Opened opened;
@@ -187,7 +195,6 @@ bool open_device() {
   g_device_samples = (uint16_t)std::min<uint32_t>(opened.period_frames, 65535);
   g_sinc.build(g_device_rate);
   const int target_ms = mode == 1 ? std::max(10, g_requested_buffer_ms.load()) : 32;
-  g_target_frames = (size_t)SAMPLE_RATE * target_ms / 1000;
   g_target_ms.store((uint32_t)target_ms);
   const uint32_t rate = std::max<uint32_t>(g_device_rate, 1);
   g_engine_period_us.store((uint32_t)((uint64_t)opened.period_frames * 1000000 / rate));
@@ -197,6 +204,7 @@ bool open_device() {
 #ifndef MELEE_NO_SLIPPI
   slippi::jukebox::set_output_rate(g_device_rate);
 #endif
+  g_callback_ready.store(true, std::memory_order_release);
   log("audio: coreaudio (%s%s), %u Hz, %u-frame periods, device latency %u frames, buffer %d ms",
       opened.name.empty() ? "unnamed device" : opened.name.c_str(), opened.follows_default ? ", system output" : "",
       g_device_rate, opened.period_frames, opened.device_latency_frames, target_ms);
@@ -224,7 +232,7 @@ bool audio_asio_info(AsioStatus*) { return false; }
 void audio_set_buffering(int mode, int milliseconds) {
   g_requested_mode.store(mode == 1 ? 1 : 0);
   g_requested_buffer_ms.store(std::clamp(milliseconds, 5, 200));
-  if (g_requested_mode.load() == 1) g_target_frames = (size_t)SAMPLE_RATE * std::max(10, g_requested_buffer_ms.load()) / 1000;
+  g_target_ms.store(mode == 1 ? std::clamp(milliseconds, 10, 200) : 32);
 }
 uint32_t audio_target_ms() { return g_target_ms.load(); }
 uint32_t audio_device_queue_ms() { return g_device_queue_ms.load(); }

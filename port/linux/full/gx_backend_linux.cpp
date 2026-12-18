@@ -89,7 +89,11 @@ Backend* create_render_backend(void* hwnd, int client_w, int client_h, const Ren
     vulkan_options.dlss_mode = 0;
     if (Backend* backend = create_vulkan_backend(vw, client_w, client_h, vulkan_options)) return record_started_backend(backend, "Vulkan");
     if (options.prewarm_only) return nullptr;
+#ifdef __APPLE__
+    host::die("Vulkan did not start on this Mac (see melee_port.log). Set backend opengl in port-settings-optimized.ini or start with --backend opengl.");
+#else
     host::die("Vulkan did not start on this system (see melee_port.log). Choose OpenGL: delete the line \"backend vulkan\" from melee_settings.txt.");
+#endif
   }
 #ifdef __APPLE__
   // Metal (port/mac/gx_metal.mm): its own view on this window, made without an OpenGL context, so
@@ -101,7 +105,7 @@ Backend* create_render_backend(void* hwnd, int client_w, int client_h, const Ren
       host::log("metal: %s", e.what());
     }
     if (options.prewarm_only) return nullptr;
-    host::die("Metal did not start on this Mac (see melee_port.log). Choose OpenGL: delete the line \"backend metal\" from melee_settings.txt.");
+    host::die("Metal did not start on this Mac (see melee_port.log). Set backend opengl in port-settings-optimized.ini or start with --backend opengl.");
   }
 #endif
   g_presentation = std::make_unique<LinuxPresentation>();

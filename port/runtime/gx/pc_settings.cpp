@@ -770,6 +770,9 @@ static std::string hid_button_name(uint32_t mask) {
 
 static void format_key_label(int vk, char* buf, size_t n) {
   if (!vk) { std::snprintf(buf, n, "Unbound"); return; }
+#ifdef __APPLE__
+  if (host::input_key_label(vk, buf, n)) return;
+#endif
   if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) { std::snprintf(buf, n, "%c", (char)vk); return; }
   switch (vk) {
     case VK_RETURN: std::snprintf(buf, n, "Enter"); return;
@@ -2365,6 +2368,10 @@ static std::filesystem::path redesigned_side_path(const std::string& settings_pa
 }
 
 void load_pc_settings(RenderOptions& options, int& volume) {
+#ifdef __APPLE__
+  std::string mac_backend;
+  options.api_chosen = false;
+#endif
   host::send_logs::set_settings_path(options.settings_path);
   host::ds4_bindings_defaults();    // before the defaults are captured and the saved buttons read
   capture_default_bindings();   // the built-in buttons, before the saved ones replace them
@@ -2881,7 +2888,11 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "hp_settings") source_port::hackpack::settings_parse(value);
       else if (key == "discord_app_id") { if (value.find_first_not_of("0123456789") == std::string::npos && value.size() <= 24) options.discord_app_id = value; }
       else if (key == "backend_chosen") options.api_chosen = value == "1";
+#ifdef __APPLE__
+      else if (key == "backend") mac_backend = value;
+#else
       else if (key == "backend") options.api = value == "d3d11" ? RenderApi::D3D11 : value == "vulkan" ? RenderApi::Vulkan : value == "metal" ? RenderApi::Metal : RenderApi::D3D12;
+#endif
       else if (key == "volume") { volume = std::clamp(std::stoi(value), 0, 100); g_volume = volume; }
       else if (key.rfind("key_", 0) == 0) {
         for (int i = 0; i < (int)host::BindAction::Count; ++i)
@@ -2977,6 +2988,15 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       }
     } catch (...) { /* Ignore a malformed preference, retaining the safe default. */ }
   }
+#ifdef __APPLE__
+  // Older Mac builds wrote d3d12 for both automatic and explicitly chosen OpenGL.
+  // Resolve after reading both keys, regardless of their order in the file.
+  options.api = kDefaultRenderApi;
+  if (mac_backend == "vulkan") options.api = RenderApi::Vulkan;
+  else if (mac_backend == "opengl" || mac_backend == "d3d11" ||
+           (mac_backend == "d3d12" && options.api_chosen))
+    options.api = RenderApi::D3D12;
+#endif
   // A controller saved before L and R were split into the click and the travel keeps playing as it
   // did. After the whole file, since a binding and its level can come in either order.
   split_old_trigger_tables();
@@ -4087,6 +4107,11 @@ void settings_context_create(void* window, bool open_at_startup) {
       if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { e.button.x = (int)std::lround(e.button.x / scale); e.button.y = (int)std::lround(e.button.y / scale); }
     }
     ImGui_ImplSDL2_ProcessEvent(&e);
+#ifdef __APPLE__
+    // Let Escape cancel typing without also leaving the settings page.
+    if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
+        ImGui::GetIO().WantTextInput) return true;
+#endif
     return false;   // as on Windows: the window still sees every event
   });
 }
@@ -5869,7 +5894,11 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ndlss5defaults 2"
 #endif
        << "\nbackend_chosen " << (options.api_chosen ? 1 : 0)
+#ifdef __APPLE__
+       << "\nbackend " << (options.api == RenderApi::Metal ? "metal" : options.api == RenderApi::Vulkan ? "vulkan" : "opengl")
+#else
        << "\nbackend " << (options.api == RenderApi::D3D11 ? "d3d11" : options.api == RenderApi::Vulkan ? "vulkan" : options.api == RenderApi::Metal ? "metal" : "d3d12")
+#endif
        << "\ncrt_filter " << options.crt_filter << "\ncrt_curve " << options.crt_curve << "\nborderart " << options.border_art << "\nborderedge " << options.border_edge << "\nshaderpreset " << options.shader_preset <<"\nsharpness " << options.sharpness << "\nssao " << options.screen_space_ao << "\nbrightness " << options.brightness
        << "\ncontrast " << options.contrast << "\nvibrance " << options.vibrance
        << "\nanisotropy " << options.anisotropy << "\nssaa " << options.ssaa << "\nmsaa " << options.msaa
@@ -6768,11 +6797,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
 #else
   ImGui_ImplSDL2_NewFrame();
 #endif
-  // The backend has just set the display size in pixels. On a scaled frame (the standalone settings
-  // window on a scaled display, the game window above 1080 pixels high) lay it out in smaller units
-  // instead and let the framebuffer scale draw it at full size (see g_frame_ui_scale). Rounded up so
-  // a panel that fills the window still covers the last pixel row. At a scale of 1 the display size
-  // is left alone.
+  // On macOS SDL reports the window and pointer in points. Keep layout in those
+  // units and compose the UI zoom with the drawable scale at render time.
+  // Round the zoomed layout up so a full-window panel covers the last pixel row.
   {
     auto& io = ImGui::GetIO();
     g_frame_pixel_size = io.DisplaySize;
@@ -6782,7 +6809,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (ui_scale != 1.0f)
       io.DisplaySize = ImVec2(std::ceil(io.DisplaySize.x / ui_scale - 0.001f),
                               std::ceil(io.DisplaySize.y / ui_scale - 0.001f));
+#ifdef __APPLE__
+    io.DisplayFramebufferScale.x *= ui_scale;
+    io.DisplayFramebufferScale.y *= ui_scale;
+#else
     io.DisplayFramebufferScale = ImVec2(ui_scale, ui_scale);
+#endif
     g_frame_ui_scale.store(ui_scale, std::memory_order_relaxed);
   }
 #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -7728,7 +7760,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Appearing);
       ImGui::Begin((std::string(settings_lang::text("PC settings")) + "###legacy_old_settings").c_str(), &state.open, ImGuiWindowFlags_NoCollapse |
                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+#ifdef __APPLE__
+      ImGui::TextUnformatted(yougame::stdio_bridge() ? yougame::parity::kMenuHint : "Cmd+. or F1 to return    Esc to go back");
+#else
       ImGui::TextUnformatted(yougame::stdio_bridge() ? yougame::parity::kMenuHint : "F1 or Esc: return to game");
+#endif
     } else {
       const float width = options.overlay_style == 0 ? std::min(560.0f, std::max(390.0f, display.x * 0.38f)) :
                           options.overlay_style == 1 ? std::min(1040.0f, display.x - 24.0f) :
@@ -8427,7 +8463,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         else ImGui::SetTooltip(settings_lang::text("Borderless fullscreen: the game's window covers the whole screen.\n"
                                "Exclusive fullscreen: the game takes the display over, or falls back to\n"
 #ifdef __APPLE__
-                               "borderless when macOS does not allow it.\n%s"), settings_lang::text(kExperimentalNote));
+                               "borderless when macOS does not allow it.\n"
+                               "Option+Return toggles fullscreen. Shift+Esc leaves fullscreen.\n%s"), settings_lang::text(kExperimentalNote));
 #else
                                "borderless when Windows does not allow it.\n%s"), settings_lang::text(kExperimentalNote));
 #endif
@@ -8914,7 +8951,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       // The Lab view's own switch, beside the looks it belongs with (owner 11-20; it was under Overlays).
 #ifndef MELEE_NO_SLIPPI   // the Lab view is the Static Recomp's: no switch for it in the build without that engine
     if (kLabViewAvailable) {
+#ifdef __APPLE__
+    changed |= settings_toggle("Lab view (Cmd+F3)", &options.lab_view);
+#else
     changed |= settings_toggle("Lab view (Ctrl+F3)", &options.lab_view);
+#endif
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", settings_lang::text("Draws matches the way Slippi Lab draws replays: flat character silhouettes\n"
                         "on a plain stage, over the game image. Display only, so it is safe online;\n"
@@ -9033,8 +9074,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
 #ifdef __APPLE__
     // Mac: OpenGL, Metal (port/mac/gx_metal.mm, always there) and Vulkan on MoltenVK where it starts.
     {
-      std::vector<const char*> names{"OpenGL (default)", "Metal (experimental)"};
-      std::vector<RenderApi> apis{RenderApi::D3D12, RenderApi::Metal};
+      std::vector<const char*> names{"Metal (default)", "OpenGL"};
+      std::vector<RenderApi> apis{RenderApi::Metal, RenderApi::D3D12};
       if (vulkan_available()) { names.push_back("Vulkan (experimental)"); apis.push_back(RenderApi::Vulkan); }
       int index = 0;
       for (size_t i = 0; i < apis.size(); ++i) if (apis[i] == options.api) index = (int)i;
@@ -9043,7 +9084,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (options.api == RenderApi::Vulkan) vulkan_forget_failed_starts();
       }
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", settings_lang::text("OpenGL: the tested renderer.\nMetal: Apple's own graphics API.\nVulkan: runs on MoltenVK, which translates it to Metal."));
+        ImGui::SetTooltip("%s", settings_lang::text("Metal is the Mac default.\nTry OpenGL if you see rendering problems.\nVulkan: runs on MoltenVK, which translates it to Metal."));
       settings_hint("Takes effect at the next launch: save settings, then restart.");
     }
     if (false)
@@ -11155,7 +11196,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
               {0x400u, "Spoof controller plugins", "Character select treats every port as having a controller.", false},
               {0x1000u, "Collision bubbles",
                kLabViewAvailable ? "Shows hitboxes and hurtboxes in matches, drawn inside the match itself.\n"
+#ifdef __APPLE__
+                                   "Lab view (Cmd+F3, Overlays) uses its own camera and flat silhouettes."
+#else
                                    "The Lab view (Ctrl+F3, Overlays) is a different tool: its own camera and flat silhouettes."
+#endif
                                  : "Shows hitboxes and hurtboxes in matches, drawn inside the match itself.", false},
               {0x2000u, "Input display", "An input display for matches and replays.\n"
                                          "The same setting as the Controller overlay (Overlays): switching one switches\n"
@@ -11834,7 +11879,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     ImGui::TextUnformatted(settings_lang::text("In-game overlay"));
     changed |= settings_toggle("Auto-open in-game overlay on startup", &options.settings_open);
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", yougame::stdio_bridge() ? yougame::parity::kSettingsHint : "Off starts directly in the game. Press F1 to open the overlay anytime.");
+      ImGui::SetTooltip("%s", yougame::stdio_bridge() ? yougame::parity::kSettingsHint :
+#ifdef __APPLE__
+                        "Off starts directly in the game. Press Cmd+period or Cmd+comma to open Settings.");
+#else
+                        "Off starts directly in the game. Press F1 to open the overlay anytime.");
+#endif
 
     // ---- Input ----
     settings_section("Input");
@@ -13695,8 +13745,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     }
     changed |= settings_toggle("Show player nicknames above fighters", &options.show_player_nicknames);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Shows each online player's name at Melee's player-tag anchor. Local display only."));
+#ifdef __APPLE__
+    changed |= settings_toggle("Show the Settings shortcut in menus", &options.settings_hint);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", yougame::stdio_bridge() ? yougame::parity::kSettingsHint :
+        "Toggle Settings with Cmd+period, Cmd+comma or F1 (Fn+F1 on some keyboards).\n"
+        "Esc opens Settings or goes back. During replay playback, Esc exits the replay.\n"
+        "On a GameCube controller, press Start + D-pad Down + Z.");
+#else
     changed |= settings_toggle("Show the \"Settings: F1\" reminder in menus", &options.settings_hint);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", yougame::stdio_bridge() ? yougame::parity::kSettingsHint : "F1, or Start + D-pad Down + Z on a GameCube controller, opens settings.");
+#endif
     changed |= settings_toggle("Show the note when skins are off online", &options.skin_online_notice);
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", settings_lang::text("In an online mode, skins and stage mods that could change more than looks show as the\n"
@@ -13862,7 +13920,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           ImGui::SetTooltip(settings_lang::text("While the Lab view is showing, the game's own 3D scene is not drawn at all,\n"
                             "since it would be covered anyway. Much lighter on the graphics card, so a\n"
                             "weak laptop runs smoother. The game itself runs exactly the same.%s"),
+#ifdef __APPLE__
+                            options.lab_view ? "" : settings_lang::text("\nTurn on Lab view (Cmd+F3) above to use it."));
+#else
                             options.lab_view ? "" : settings_lang::text("\nTurn on Lab view (Ctrl+F3) above to use it."));
+#endif
       }
 #endif
     }
@@ -14270,8 +14332,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         state.menu_quit_focus_pending = true;
       }
       const std::string media_hint = media_row && media_plugin->menu_hint ? std::string("     ") + media_plugin->menu_hint : std::string();
+#ifdef __APPLE__
+      constexpr auto menu_keys = "ESC  BACK TO GAME     CMD+.  SETTINGS";
+#else
+      constexpr auto menu_keys = "ESC  BACK TO GAME     F1  SETTINGS";
+#endif
       draw->AddText(body_font, body_size, hint_at, hint_color,
-                    app ? yougame::parity::kMenuHint : media_hint.empty() ? "ESC  BACK TO GAME     F1  SETTINGS" : ("ESC  BACK TO GAME     F1  SETTINGS" + media_hint).c_str());
+                    app ? yougame::parity::kMenuHint : media_hint.empty() ? menu_keys : (menu_keys + media_hint).c_str());
     } else {
       if (action("##confirm_quit", app ? "BACK TO YOUGAME" : "QUIT", 0)) { state.menu_open = false; state.menu_quit = false; host::request_user_exit(); }
       ImGui::SetItemDefaultFocus();
@@ -14366,7 +14433,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       ImGui::SetNextWindowBgAlpha(ImGui::GetTime() < 20.0 ? 0.8f : 0.35f);
       ImGui::Begin("SettingsButton", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
       clamp_overlay_window();
+#ifdef __APPLE__
+      ImGui::TextUnformatted(yougame::stdio_bridge() ? yougame::parity::kSettingsHint :
+                             "Settings  Esc / Cmd+. / F1   |   START + DOWN + Z");
+#else
       ImGui::TextUnformatted(yougame::stdio_bridge() ? yougame::parity::kSettingsHint : "Settings: F1  /  START + DOWN + Z");
+#endif
     ImGui::End();
     }
   }

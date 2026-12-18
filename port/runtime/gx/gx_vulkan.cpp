@@ -1787,6 +1787,10 @@ class VulkanBackend final : public Backend {
       arena_panel::set_under_hand(frame.under_hand_command >= 0 && !card_failed_, 640.0f * (float)scale_);   // drawn in the command loop
       // Before the overlay is built: whether this frame's lens picture will be skipped (review round 5, H29).
       gx::redesigned_ui::set_lens_picture_missing(frame_in_match(frame) && magnifier_pipeline_missing(frame));
+#ifdef __APPLE__
+      // SDL and the green window button can both change fullscreen on macOS.
+      if (!opts_.exclusive_fullscreen) opts_.fullscreen = host::window_is_fullscreen();
+#endif
       if (settings_frame(settings_state_, opts_)) {
         apply_fullscreen_mode();
         if (opts_.vsync != old_vsync) swapchain_dirty_ = true;
