@@ -11,6 +11,9 @@
 #include "embed_mac_pixels.h"
 #include "embed_mac_screenshot.h"
 #include "gx_metal_embed.h"
+#include "gx_metal_settings.h"
+#include "imgui.h"
+#include "backends/imgui_impl_metal.h"
 #include "../runtime/gx/gx_backend.h"
 #include "../runtime/gx/gx_shader.h"
 #include "../runtime/gx/gx_texture.h"
@@ -310,6 +313,9 @@ class MetalBackend final : public Backend {
   // As gx_vulkan.cpp: the widescreen setting also drives the game's widescreen code, and the window
   // follows it only on scenes that can widen.
   bool frame_widenable_ = false, widescreen_sent_ = false, fod_sent_ = false;
+  // The PC settings panel (gx_metal_settings.h), drawn over the finished picture.
+  bool settings_ = false;
+  void draw_settings(id<MTLTexture> target);
   void update_embed_scale();
   id<MTLDepthStencilState> depth_state(uint32_t);
   id<MTLSamplerState> sampler(const TextureRef&);
@@ -510,7 +516,11 @@ MetalBackend::MetalBackend(SDL_Window* window, int width, int height, const Rend
     pass.depthAttachment.texture = depth_.get(); pass.depthAttachment.loadAction = MTLLoadActionClear;
     pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = MTLStoreActionStore;
     [[command renderCommandEncoderWithDescriptor:pass] endEncoding]; [command commit]; [command waitUntilCompleted];
-    if (options_.pc_settings) host::log("settings panel: not on Metal yet");
+    if (options_.pc_settings) {
+      metal_settings::create(window_, options_);
+      settings_ = ImGui_ImplMetal_Init(device_.get());
+      if (!settings_) { metal_settings::destroy(); host::log("metal: settings panel unavailable (ImGui's Metal renderer could not start)"); }
+    }
     const char* sync = host::test_env::getenv("MELEE_SYNC_SHADERS");
     sync_shaders_ = sync && std::strcmp(sync, "1") == 0;
     host::log("metal: shader mode: %s", sync_shaders_ ? "synchronous (diagnostic; wait for worker, no fallback)" : "asynchronous (non-blocking fallback)");
@@ -1149,6 +1159,16 @@ void MetalBackend::log_drawable_size() {
   logged_drawable_size_ = size;
   host::log("metal: drawable %.0fx%.0f", size.width, size.height);
 }
+void MetalBackend::draw_settings(id<MTLTexture> target) {
+  end_encoder();
+  MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+  pass.colorAttachments[0].texture = target;
+  pass.colorAttachments[0].loadAction = MTLLoadActionLoad; pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+  id<MTLRenderCommandEncoder> encoder = [command_.get() renderCommandEncoderWithDescriptor:pass];
+  encoder.label = @"Settings panel";
+  ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), command_.get(), encoder);
+  [encoder endEncoding];
+}
 void MetalBackend::present(const Frame& frame, const EfbCopy& copy) {
   end_encoder();
   int w = 0, h = 0;
@@ -1188,6 +1208,14 @@ void MetalBackend::present(const Frame& frame, const EfbCopy& copy) {
   BlitConstants constants{{copy.src_w / float(EFB_WIDTH), copy.src_h / float(EFB_HEIGHT),
     copy.src_x / float(EFB_WIDTH), copy.src_y / float(EFB_HEIGHT)}, 1};
   blit(color_.get(), drawable.texture, constants, false, &viewport, true);
+  if (settings_) {
+    // One panel frame per presented frame, as on OpenGL; ImGui's frame needs the target's format.
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = drawable.texture;
+    ImGui_ImplMetal_NewFrame(pass);
+    metal_settings::frame(options_, frame, w, h, frame_widenable_);
+    draw_settings(drawable.texture);
+  }
   ++presented_;
   // Generic captures without MELEE_TEST_SHOT render the same presentation pass
   // into a private texture; a framebuffer-only drawable cannot be a blit source.
@@ -1199,6 +1227,7 @@ void MetalBackend::present(const Frame& frame, const EfbCopy& copy) {
         slot_->capture_image.get().height != drawable.texture.height)
       slot_->capture_image = make_texture(w, h, MTLPixelFormatBGRA8Unorm);
     blit(color_.get(), slot_->capture_image.get(), constants, false, &viewport, true);
+    if (settings_) draw_settings(slot_->capture_image.get());   // the capture shows what the player saw
     capture(slot_->capture_image.get(), frame);
   } else if (generic) capture(drawable.texture, frame);
   test_shot(drawable.texture, frame);
@@ -1527,6 +1556,7 @@ void MetalBackend::stop_compiler() {
 MetalBackend::~MetalBackend() {
   const auto deadline = Clock::now() + std::chrono::milliseconds(500);
   stop_compiler();
+  if (settings_) { ImGui_ImplMetal_Shutdown(); metal_settings::destroy(); settings_ = false; }
   @autoreleasepool {
     compiler_->flush_compiler_log();
     // Reused slots retire in submission order; drain the final three in that

@@ -103,7 +103,8 @@ def main():
     sources += [Path('port/mac/audio_coreaudio.cpp'), Path('port/mac/coreaudio_out.cpp')]
     sources.append(Path('port/mac/video_export_mac.cpp'))
     sources += [Path('port/mac/embed_mac.mm')]
-    sources += [Path('port/mac/gx_metal.mm')]   # the Metal backend (Settings > Graphics backend > Metal)
+    sources += [Path('port/mac/gx_metal.mm'), Path('port/mac/gx_metal_settings.cpp'),   # the Metal backend
+                Path('port/third_party/imgui/backends/imgui_impl_metal.mm')]   # and its settings panel
     sources += sorted(Path('port/third_party/enet').glob('*.c'))
     sources += sorted(Path('port/third_party/monocypher').glob('*.c'))
     # Voice chat's codec (port/cmake/opus.cmake): libopus 1.5.2, float, plain C.
@@ -152,10 +153,10 @@ def main():
         if source.name == 'coreaudio_out.cpp':
             # CoreAudio's headers must not see the Win32 compatibility typedefs either.
             opts = [*flags, '-std=c++17']
-        if source.name in ('embed_mac.mm', 'gx_metal.mm'):
+        if source.name in ('embed_mac.mm', 'gx_metal.mm', 'imgui_impl_metal.mm'):
             # AppKit must not see the Win32 compatibility typedefs/macros.
             opts = [*flags, '-std=c++17', '-fblocks', '-fno-objc-arc',
-                    '-I'+str(SDL/'include'), '-I'+str(SDL/'include/SDL2')]
+                    '-I'+str(SDL/'include'), '-I'+str(SDL/'include/SDL2'), '-Iport/third_party/imgui']
         # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
         if args.squad_strike and source.suffix == '.mm':
             opts += ['-DMU_SQUAD=1']  # AppKit units also see guarded host header layouts.

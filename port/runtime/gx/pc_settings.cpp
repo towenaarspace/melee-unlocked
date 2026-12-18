@@ -9030,6 +9030,24 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // read again at the next launch (see load_pc_settings and --backend).
 #ifndef _WIN32
     // Linux: OpenGL, or Vulkan where a Vulkan 1.3 GPU is present. Direct3D, DLSS and XeSS are Windows parts.
+#ifdef __APPLE__
+    // Mac: OpenGL, Metal (port/mac/gx_metal.mm, always there) and Vulkan on MoltenVK where it starts.
+    {
+      std::vector<const char*> names{"OpenGL (default)", "Metal (experimental)"};
+      std::vector<RenderApi> apis{RenderApi::D3D12, RenderApi::Metal};
+      if (vulkan_available()) { names.push_back("Vulkan (experimental)"); apis.push_back(RenderApi::Vulkan); }
+      int index = 0;
+      for (size_t i = 0; i < apis.size(); ++i) if (apis[i] == options.api) index = (int)i;
+      if (settings_combo("Graphics backend", &index, names.data(), (int)names.size())) {
+        options.api = apis[(size_t)index]; options.api_chosen = true; changed = true;
+        if (options.api == RenderApi::Vulkan) vulkan_forget_failed_starts();
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("OpenGL: the tested renderer.\nMetal: Apple's own graphics API.\nVulkan: runs on MoltenVK, which translates it to Metal."));
+      settings_hint("Takes effect at the next launch: save settings, then restart.");
+    }
+    if (false)
+#endif
     {
       const char* linux_backends[] = {"OpenGL (default)", "Vulkan (experimental)"};
       int linux_index = options.api == RenderApi::Vulkan ? 1 : 0;
