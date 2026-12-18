@@ -62,12 +62,13 @@ constexpr uint32_t kMatchStage = 0x8046B6A0 + 0x24C8 + 0x0E;
 constexpr uint32_t kSearchTimeoutTicks = 60 * 90;
 
 // Digital L and R are the click (0x40 and 0x20). Analog-only triggers never set those bits; a pull
-// past a light shield (100, the default analog depth) is the same hold. Resting travel stays under 43.
+// from 43 (where Melee's own analog shield starts; a box's light shield sends 49, SuperManko64 12-17) is the same
+// hold. Resting travel stays under 43.
 // A, Start, and whatever else the caller passes still cancel it.
 static bool lr_held(const host::PadState& p, uint16_t blocked) {
   if (p.button & blocked) return false;
-  const bool l = (p.button & 0x0040u) != 0 || p.trig_l >= 100;
-  const bool r = (p.button & 0x0020u) != 0 || p.trig_r >= 100;
+  const bool l = (p.button & 0x0040u) != 0 || p.trig_l >= 43;
+  const bool r = (p.button & 0x0020u) != 0 || p.trig_r >= 43;
   return l && r;
 }
 

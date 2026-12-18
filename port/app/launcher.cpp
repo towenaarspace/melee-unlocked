@@ -3492,6 +3492,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         launcher::skin::invite_from_game(user, name);
         return true;
       });
+      launcher::yougame::set_party_join([](const std::string& code) {   // owner 12-17: the game's chat card Join
+        if (!g_lobby_beta) return false;
+        launcher::skin::join_from_game(code);
+        return true;
+      });
       launcher::yougame::set_public_send([](const std::string& text) {   // owner 12-06: the game's public lines
         if (!g_lobby_beta) return false;
         launcher::yglobby::public_chat_send(widen(text));

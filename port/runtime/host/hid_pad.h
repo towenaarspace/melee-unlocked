@@ -175,6 +175,31 @@ inline int hid_role_axis(const uint8_t roles[6], int role, int automatic, unsign
     if (r != role && automatic >= 0 && roles[r] == automatic) return -1;
   return automatic;
 }
+// Which pair carries the C-stick when the reader's own pick never moves (rhoStone 12-18, a B0XX: "it isn't
+// registering the C-stick"). A box or vJoy feeder can put the C-stick on Z/Rz while the pad also declares Rx/Ry,
+// or the other way round. Axes 2 and 5 (Z, Rz) are one pair, 3 and 4 (Rx, Ry) the other. Only a pair whose two axes
+// rested centred in the first report counts (a trigger rests at its end, so it never does). The other pair is taken
+// once it is pushed most of the way while the picked one has never moved; the picked one moving at any time gives
+// it back for good. Returns true while the other pair is the C-stick.
+struct HidCstickWatch { int8_t rest_centred = -1; bool picked_moved = false, other = false; };
+constexpr int kHidCstickRest = 16, kHidCstickPush = 64;
+inline bool hid_cstick_watch(HidCstickWatch& w, const int8_t dec[8], unsigned present, bool rxry) {
+  auto has = [&](int i) { return ((present >> i) & 1u) != 0; };
+  auto mag = [&](int i) { return dec[i] < 0 ? -(int)dec[i] : (int)dec[i]; };
+  if (!has(2) || !has(3) || !has(4) || !has(5)) return false;
+  if (w.rest_centred < 0) {
+    w.rest_centred = 0;
+    if (mag(2) < kHidCstickRest && mag(5) < kHidCstickRest) w.rest_centred |= 1;   // Z/Rz
+    if (mag(3) < kHidCstickRest && mag(4) < kHidCstickRest) w.rest_centred |= 2;   // Rx/Ry
+    return false;
+  }
+  const int pick_a = rxry ? 3 : 2, pick_b = rxry ? 4 : 5, other_a = rxry ? 2 : 3, other_b = rxry ? 5 : 4;
+  const int other_bit = rxry ? 1 : 2;
+  if (w.picked_moved) return false;
+  if (mag(pick_a) >= kHidCstickPush || mag(pick_b) >= kHidCstickPush) { w.picked_moved = true; w.other = false; return false; }
+  if (!w.other && (w.rest_centred & other_bit) && (mag(other_a) >= kHidCstickPush || mag(other_b) >= kHidCstickPush)) w.other = true;
+  return w.other;
+}
 // Remembers where every axis of the pad is now; the poll then answers with the axis moved since
 // (hid_moved_axis), -1 while none has. Not offered for a Frame1, which has a reader of its own.
 void hidpad_axis_capture_begin(int slot);

@@ -1360,6 +1360,12 @@ void invite_from_game(const std::string& user, const std::string& name) {
   auto* job = new std::pair<std::string, std::wstring>(user, std::wstring(name.begin(), name.end()));
   PostMessageW(g_window, WM_APP + 91, 0, (LPARAM)job);   // on the window's thread: the party and the toast are its own
 }
+// The game's chat card Join on a launcher-held room (owner 12-17: "it says join through the launcher"): joined here,
+// on the window's thread, as the launcher's own room list does.
+void join_from_game(const std::string& code) {
+  if (!g_window || code.empty()) return;
+  PostMessageW(g_window, WM_APP + 92, 0, (LPARAM)new std::string(code));
+}
 std::vector<Invited> invited_now() {
   std::vector<Invited> out;
   const ULONGLONG now = GetTickCount64();
@@ -1572,6 +1578,9 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_APP + 1: InvalidateRect(w, nullptr, FALSE); return 0;   // the lobby's worker learned something
     case WM_APP + 91: { std::unique_ptr<std::pair<std::string, std::wstring>> job((std::pair<std::string, std::wstring>*)lp);
       invite_to_party(job->first, job->second); InvalidateRect(w, nullptr, FALSE); return 0; }
+    case WM_APP + 92: { std::unique_ptr<std::string> code((std::string*)lp);
+      if (party_join(*code)) toast(L"You joined the room. The host's Start opens everyone's game.");
+      InvalidateRect(w, nullptr, FALSE); return 0; }
     case WM_APP + 3: { std::unique_ptr<std::wstring> say((std::wstring*)lp); toast(*say); return 0; }   // a friend request's answer
     case WM_COMMAND: if ((HWND)lp==g_live_search && HIWORD(wp)==EN_CHANGE) {g_list_scroll.skip=0; InvalidateRect(w,nullptr,FALSE);return 0;}
       if ((HWND)lp == g_search && HIWORD(wp) == EN_CHANGE) { g_rail_scroll.skip = 0; InvalidateRect(w, nullptr, FALSE); } return 0;

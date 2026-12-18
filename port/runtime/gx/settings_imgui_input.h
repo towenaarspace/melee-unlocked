@@ -50,9 +50,10 @@ template <class IO, class Pad> inline void gamepad(IO& io, const Pad& pad) {
   io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, (pad.button & 1) || pad.stick_x < -40);
   io.AddKeyEvent(ImGuiKey_GamepadDpadRight, (pad.button & 2) || pad.stick_x > 40);
   // L and R (a click or a firm press): the SHFFL panel's pages (11-29 report: "the L/R to change pages doesn't work",
-  // they never reached the overlay).
-  io.AddKeyEvent(ImGuiKey_GamepadL1, (pad.button & 0x40) || pad.trig_l > 170);
-  io.AddKeyEvent(ImGuiKey_GamepadR1, (pad.button & 0x20) || pad.trig_r > 170);
+  // they never reached the overlay). From 43, where Melee's own analog shield starts: a box's light shield (49) counts
+  // too (SuperManko64 12-17).
+  io.AddKeyEvent(ImGuiKey_GamepadL1, (pad.button & 0x40) || pad.trig_l >= 43);
+  io.AddKeyEvent(ImGuiKey_GamepadR1, (pad.button & 0x20) || pad.trig_r >= 43);
 }
 inline void configure(ImGuiIO& io) {
   navigation(io, false);

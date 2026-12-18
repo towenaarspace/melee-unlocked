@@ -12068,7 +12068,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (ImGui::IsItemHovered())
           ImGui::SetTooltip("%s", settings_lang::text("Everyone: anyone you play or watch with. Friends and Lobby: only Direct, Teams, the Friends room\n"
                             "and arena rooms or Lobbies. Off: no chat at all, nothing shown or sent.\n"
-                            "Y or Enter: chat to everyone. U: to your team. Esc closes, Tab switches All / Team,\n"
+                            "Y: chat to everyone. U: to your team. Esc closes, Tab switches All / Team,\n"
                             "Ctrl+E emoji and fighter icons, Ctrl+M the mute list. Controllers: Z + D-pad Up."));
         {   // owner 12-06: one chat with the launcher; what a match's feed shows (works mid-match, Settings is open there too)
           static const char* const scopes[] = {"Match only", "Match + friends", "Everything (public too)"};

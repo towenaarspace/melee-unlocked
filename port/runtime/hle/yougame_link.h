@@ -164,6 +164,8 @@ std::string lobby_view_json();
 // The lobby beta (owner 12-04): invite a player to this player's party through the launcher (its own room, a chat
 // message with a Join card). False when the launcher did not take it.
 bool party_invite(const std::string& user, const std::string& name);
+// A launcher-held room (mode mu-launcher) joined by the launcher at the game's asking (owner 12-17: the chat card's Join).
+bool party_join_launcher(const std::string& code);
 // The launcher's new direct messages for this player (from, text), taken; false when there is no launcher to ask.
 bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out);
 // The lobby beta: a direct message to a player (their YouGame code) through the launcher's chats. Blocking (up to

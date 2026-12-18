@@ -174,6 +174,7 @@ void set_resolve(std::function<std::string(const std::string&, bool*)> handler);
 // party) as one JSON object, so the game's YouGame page shows the same (one source: the launcher asks YouGame).
 void set_lobby_view(std::function<std::string()> handler);
 void set_party_invite(std::function<bool(const std::string&, const std::string&)> handler);
+void set_party_join(std::function<bool(const std::string&)> handler);   // muPartyJoin: the game asks to join a launcher room
 void set_dm_inbox(std::function<std::string()> handler);   // muDmInbox: {"messages": [{from, text}]}   // muPartyInvite (user, name)
 void set_dm_send(std::function<bool(const std::string&, const std::string&)> handler);   // muDmSend (user, text): a message to a friend
 void set_public_send(std::function<bool(const std::string&)> handler);   // muPublicSend (text): a line in the game's public chat

@@ -1376,6 +1376,7 @@ uint32_t disc_fst_addr() {
 }
 void set_pe_token_pending(uint16_t token) { g_pe_token = token; g_pe_token_pending = true; }
 bool exit_requested() { return g_exit; }
+void exit_watchdog_arm();
 void request_exit(int code) { g_exit_code.store(code); g_exit.store(true); }
 static std::atomic<bool> g_replay_viewing{false};
 void set_replay_viewing(bool on) { g_replay_viewing.store(on); }
@@ -1386,18 +1387,32 @@ bool replay_viewing() { return g_replay_viewing.load(); }
 // process within kStuckExitSeconds whatever the game thread is doing, through end_process (logs, files
 // still being written and the shader caches are saved first).
 constexpr int kStuckExitSeconds = 10;
-void request_user_exit() {
-  request_exit(g_replay_viewing.load() ? kViewerClosedExit : 0);
+// Every way out arms it (the window's close, the menus' Quit, the launcher's), and it acts even once the shutdown
+// itself has begun: a shutdown that hung (a thread that never let go) left melee_source.exe in the background, to be
+// ended in Task Manager before the game would start again (Stache 12-17).
+static void arm_exit_watchdog() {
   static std::atomic<bool> armed{false};
   if (armed.exchange(true)) return;
   std::thread([] {
     std::this_thread::sleep_for(std::chrono::seconds(kStuckExitSeconds));
-    if (process_ending()) return;
-    log("exit: still running %d s after the window was closed (the game is stuck); ending the process so it "
+    if (process_ending()) {
+      std::this_thread::sleep_for(std::chrono::seconds(5));   // the shutdown's own saves: bounded, given a little more
+      log("exit: the shutdown was still running %d s after it began; ending the process", kStuckExitSeconds + 5);
+      log_flush();
+      std::fflush(nullptr);
+      TerminateProcess(GetCurrentProcess(), (UINT)g_exit_code.load());
+      return;
+    }
+    log("exit: still running %d s after the game was asked to close (the game is stuck); ending the process so it "
         "lets go of the controllers", kStuckExitSeconds);
     end_process(g_exit_code.load());
   }).detach();
 }
+void request_user_exit() {
+  request_exit(g_replay_viewing.load() ? kViewerClosedExit : 0);
+  arm_exit_watchdog();
+}
+void exit_watchdog_arm() { arm_exit_watchdog(); }   // the game thread's own exit (below): every way out passes there
 static void (*g_before_restart)() = nullptr;
 void set_before_restart(void (*hook)()) { g_before_restart = hook; }
 static std::vector<source_port::restart_args::Pair> g_restart_without;   // restart_without
@@ -4090,6 +4105,7 @@ void retrace() {
     test_stack_depth(true);
     log_stack_peak(true);
     log("exit requested after %u retraces", g_retraces);
+    exit_watchdog_arm();
     std::fflush(stdout);
     throw ExitRequested{g_exit_code.load()};
   }

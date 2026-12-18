@@ -240,6 +240,14 @@ int panel_enter() {
     g_dirty = true;
     return g_model.area;
   }
+  // Owner 12-17 ("I can't highlight the Join button with the controller"): a room shown in the chat's Join card is
+  // where the panel lands first, on that room, so A joins it.
+  {
+    const int card = yg_panel::join_card_room(g_model);
+    const std::vector<int> list = yg_panel::tab_rooms(g_model);
+    for (int i = 0; card >= 0 && i < (int)list.size(); ++i)
+      if (list[i] == card) { g_model.area = 2; g_model.focus = i; g_dirty = true; return g_model.area; }
+  }
   // owner 12-05: Right lands in the panel: friends, else rooms, else its Join box (never the players-online line)
   g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 5;
   g_model.focus = g_model.area == 2 ? 0 : -1;
@@ -455,8 +463,10 @@ static bool join_room_at(int clicked_card) {
     } else {
     int room = clicked_card;
     if (room < 0) {
-      if (g_model.focus < 0 || g_model.focus >= (int)list.size()) return false;
-      room = list[g_model.focus];
+      if (g_model.focus < 0 || g_model.focus >= (int)list.size()) {
+        room = yg_panel::join_card_room(g_model);   // no row picked: the room in the chat's Join card (owner 12-17)
+        if (room < 0) return false;
+      } else room = list[g_model.focus];
     } else if (room != yg_panel::join_card_room(g_model)) return false;
     chosen = g_model.rooms[room];
     }
@@ -482,6 +492,12 @@ static bool join_chosen(const yg_panel::Room& chosen) {
   }
   // Never a click that does nothing (1.0.81 report 12-14: a listed room clicked five times, no line, no join).
   if (chosen.native_mode == "mu-launcher") {
+    // Owner 12-17 ("it says join through the launcher"): the launcher joins it for this player now.
+    if (yougame::party_join_launcher(code)) {
+      host::log("yougame page (beta): Join: the launcher joined room %s", code.c_str());
+      chat::system_note("Joined " + chosen.name + "'s room. The host's Start brings everyone into the match.");
+      return true;
+    }
     const char* note = "Join this room in the launcher's room list: its Start opens everyone's game together.";
     host::log("yougame page (beta): Join: %s", note); chat::system_note(note);
     return false;

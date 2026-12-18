@@ -552,7 +552,7 @@ Image panel_oj(const Model& m) {
   const int max_lines = std::max(0, (int)((kOjFooter - ly) / 27));
   const int from = !m.show_chat ? (int)m.chat.size() : chat_first_line(m, (int)m.chat.size(), max_lines, L, R);
   for (int i = from; i < (int)m.chat.size(); ++i) ly += 27.0f * (float)lobby_chat_line(c, m, m.chat[i], L, R, ly, 27);
-  if (m.show_chat && m.chat.empty() && max_lines > 0) text(c, "Y or Enter to chat", L, ly, 21, kDim);
+  if (m.show_chat && m.chat.empty() && max_lines > 0) text(c, "Y to chat", L, ly, 21, kDim);
   hline(c, 10 * k, 596 - 30 * k, 492 - 20 * k, rgb(0x787887));
   text(c, "Y / Enter: chat", 12 * k, 596 - 26 * k, 14 * f, rgb(0xAAAAB9));
   return to_gx(c);
@@ -712,13 +712,13 @@ Image panel(const Model& m) {
     ly = cy + ch + 7;
     for (; line < total; ++line) ly += chat_step * (float)lobby_chat_line(c, m, m.chat[line], L, R, ly, chat_step);
   }
-  if (m.show_chat && !total && !has_card) text(c, "Y or Enter to chat", L, ly, 21, kDim);
+  if (m.show_chat && !total && !has_card) text(c, "Y to chat", L, ly, 21, kDim);
   hline(c, L, kNfFooter, R-L, kDivider);
   const int front = m.area == 1 && carousel_on(m) ? carousel_front(m) : -1;
   const char* hint = m.focus >= 0 ? "A: join. B: back to the menu." :
                      front >= 0 ? (!m.friends[front].watch_room.empty() ? "L/R: turn   A: watch   B: back" : "L/R: turn   A: join   B: back") :
-                     m.main_menu && m.area == 0 ? (m.show_chat ? "X: Lobbies   Y / Enter: chat" : "X: Lobbies") :
-                     m.show_chat ? "Y / Enter: chat" : "Chat unavailable";
+                     m.main_menu && m.area == 0 ? (m.show_chat ? (join_card_room(m) >= 0 ? "X then A: join the room   Y: chat" : "X: Lobbies   Y: chat") : "X: Lobbies") :
+                     m.show_chat ? "Y: chat" : "Chat unavailable";
   if (m.typing_on) {   // the line being typed, in the panel itself (owner 12-11): Enter sends, Esc closes
     const std::string line = "You: " + m.typing + "_";
     const float w = text_w(line, 22);

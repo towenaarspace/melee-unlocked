@@ -1185,13 +1185,21 @@ class Socket {
   // moment later works. One more try after a second, only for those two, before the player is told.
   bool open(const std::string& address, std::string* error, int timeout, const std::function<bool()>& cancelled) {
     if (open_once(address, error, timeout, cancelled)) return true;
+    // "409: Room is full" for a room the list showed with free seats (1.0.95 report, a 6-seat public room refused on
+    // every try): the seat this player held a moment ago, from the launcher's join or the last attempt, can still be
+    // counted until the rooms server lets it go. One more try 3 s later before the room is called full.
+    const bool room_full = refusal_.is_object() && refusal_.value("reason", std::string()).find("answered 409") != std::string::npos;
     constexpr DWORD kNameNotResolved = 12007, kCannotConnect = 12029;   // ERROR_WINHTTP_*; the Linux shim has no names for them
-    if (last_net_error_ != kNameNotResolved && last_net_error_ != kCannotConnect) return false;
-    for (int waited = 0; waited < 1000; waited += 50) {
+    if (!room_full) {
+      if (last_net_error_ != kNameNotResolved && last_net_error_ != kCannotConnect) return false;
+    }
+    const int wait_ms = room_full ? 3000 : 1000;
+    for (int waited = 0; waited < wait_ms; waited += 50) {
       if (cancelled && cancelled()) return false;
       Sleep(50);
     }
-    host::log("yougame: socket open: trying once more after WinHTTP %lu", (unsigned long)last_net_error_);
+    if (room_full) host::log("yougame: socket open: room full, trying once more after 3 s");
+    else host::log("yougame: socket open: trying once more after WinHTTP %lu", (unsigned long)last_net_error_);
     return open_once(address, error, timeout, cancelled);
   }
   bool open_once(const std::string& address, std::string* error, int timeout, const std::function<bool()>& cancelled) {
@@ -4037,6 +4045,16 @@ bool party_invite(const std::string& user, const std::string& name) {
     return answer.is_object() && answer.value("ok", false);
   } catch (const std::exception& e) {
     host::log("yougame: party invite: no answer (%s)", channel::log_text(e.what()).c_str());
+    return false;
+  }
+}
+bool party_join_launcher(const std::string& code) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || code.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muPartyJoin"}, {"code", code}}, 5000);
+    return answer.is_object() && answer.value("ok", false);
+  } catch (const std::exception& e) {
+    host::log("yougame: launcher room join: no answer (%s)", channel::log_text(e.what()).c_str());
     return false;
   }
 }
