@@ -1745,6 +1745,14 @@ static void prepare_render_backend(gx::RenderOptions& gfx) {
     host::log("vulkan: not usable on this system; starting on the default renderer");
     gfx.api = gx::RenderApi::D3D12;
   }
+#ifdef __APPLE__
+  // Inside the YouGame app the game draws into the app's OpenGL panel (embed_mac.mm), which
+  // MoltenVK cannot present to: OpenGL there, Vulkan in the game's own window.
+  if (gfx.api == gx::RenderApi::Vulkan && yougame::embedded()) {
+    host::log("vulkan: the YouGame app's panel is OpenGL; starting on OpenGL");
+    gfx.api = gx::RenderApi::D3D12;
+  }
+#endif
   // A Linux driver fault cannot be caught by the renderer. Recover on the next launch instead of
   // making the player repeat the same crash. Windows first retries with a cleared shader cache.
 #ifdef __linux__
