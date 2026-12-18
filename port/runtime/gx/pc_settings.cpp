@@ -2860,7 +2860,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       // Low spec: the switch, then what the player had before it was turned on, so turning it off
       // after a restart still restores their own settings rather than the defaults.
       else if (key == "lowspec") options.low_spec = value == "1";
-      else if (key == "lowspec_prev_backend") options.low_spec_previous.api = value == "d3d11" ? RenderApi::D3D11 : value == "vulkan" ? RenderApi::Vulkan : RenderApi::D3D12;
+      else if (key == "lowspec_prev_backend") options.low_spec_previous.api = value == "d3d11" ? RenderApi::D3D11 : value == "vulkan" ? RenderApi::Vulkan : value == "metal" ? RenderApi::Metal : RenderApi::D3D12;
       else if (key == "lowspec_prev_fps") { double rate = std::stod(value); if (rate == -1 || rate == 0 || rate >= 30) options.low_spec_previous.fps_cap = std::min(rate, 2000.0); }
       else if (key == "lowspec_prev_scale") { int n = std::stoi(value); if (n >= 0 && n <= 8) options.low_spec_previous.efb_scale = n; }
       else if (key == "lowspec_prev_ssaa") { int n = std::stoi(value); if (n >= 1 && n <= 4) options.low_spec_previous.ssaa = n; }
@@ -2881,7 +2881,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "hp_settings") source_port::hackpack::settings_parse(value);
       else if (key == "discord_app_id") { if (value.find_first_not_of("0123456789") == std::string::npos && value.size() <= 24) options.discord_app_id = value; }
       else if (key == "backend_chosen") options.api_chosen = value == "1";
-      else if (key == "backend") options.api = value == "d3d11" ? RenderApi::D3D11 : value == "vulkan" ? RenderApi::Vulkan : RenderApi::D3D12;
+      else if (key == "backend") options.api = value == "d3d11" ? RenderApi::D3D11 : value == "vulkan" ? RenderApi::Vulkan : value == "metal" ? RenderApi::Metal : RenderApi::D3D12;
       else if (key == "volume") { volume = std::clamp(std::stoi(value), 0, 100); g_volume = volume; }
       else if (key.rfind("key_", 0) == 0) {
         for (int i = 0; i < (int)host::BindAction::Count; ++i)
@@ -5869,7 +5869,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ndlss5defaults 2"
 #endif
        << "\nbackend_chosen " << (options.api_chosen ? 1 : 0)
-       << "\nbackend " << (options.api == RenderApi::D3D11 ? "d3d11" : options.api == RenderApi::Vulkan ? "vulkan" : "d3d12")
+       << "\nbackend " << (options.api == RenderApi::D3D11 ? "d3d11" : options.api == RenderApi::Vulkan ? "vulkan" : options.api == RenderApi::Metal ? "metal" : "d3d12")
        << "\ncrt_filter " << options.crt_filter << "\ncrt_curve " << options.crt_curve << "\nborderart " << options.border_art << "\nborderedge " << options.border_edge << "\nshaderpreset " << options.shader_preset <<"\nsharpness " << options.sharpness << "\nssao " << options.screen_space_ao << "\nbrightness " << options.brightness
        << "\ncontrast " << options.contrast << "\nvibrance " << options.vibrance
        << "\nanisotropy " << options.anisotropy << "\nssaa " << options.ssaa << "\nmsaa " << options.msaa
@@ -5986,7 +5986,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\narcade_grid_rgb " << std::hex << options.arcade_grid_rgb << std::dec
        // Low spec: the switch, and the settings it is holding for the player while it is on.
        << "\nlowspec " << (options.low_spec ? 1 : 0)
-       << "\nlowspec_prev_backend " << (options.low_spec_previous.api == RenderApi::D3D11 ? "d3d11" : options.low_spec_previous.api == RenderApi::Vulkan ? "vulkan" : "d3d12")
+       << "\nlowspec_prev_backend " << (options.low_spec_previous.api == RenderApi::D3D11 ? "d3d11" : options.low_spec_previous.api == RenderApi::Vulkan ? "vulkan" : options.low_spec_previous.api == RenderApi::Metal ? "metal" : "d3d12")
        << "\nlowspec_prev_fps " << options.low_spec_previous.fps_cap
        << "\nlowspec_prev_scale " << options.low_spec_previous.efb_scale
        << "\nlowspec_prev_ssaa " << options.low_spec_previous.ssaa

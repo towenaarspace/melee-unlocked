@@ -8,6 +8,9 @@
 #include "window.h"
 #include "renderer_gl.h"
 #include "gx_vulkan.h"
+#ifdef __APPLE__
+#include "../../mac/gx_metal.h"
+#endif
 #include "exi_slippi.h"
 #include "gx_shader.h"
 #ifdef __APPLE__
@@ -88,6 +91,19 @@ Backend* create_render_backend(void* hwnd, int client_w, int client_h, const Ren
     if (options.prewarm_only) return nullptr;
     host::die("Vulkan did not start on this system (see melee_port.log). Choose OpenGL: delete the line \"backend vulkan\" from melee_settings.txt.");
   }
+#ifdef __APPLE__
+  // Metal (port/mac/gx_metal.mm): its own view on this window, made without an OpenGL context, so
+  // like Vulkan it cannot fall back to OpenGL here: it stops with the reason.
+  if (options.api == RenderApi::Metal) {
+    try {
+      if (Backend* backend = create_metal_backend(window, client_w, client_h, options)) return record_started_backend(backend, "Metal");
+    } catch (const std::exception& e) {
+      host::log("metal: %s", e.what());
+    }
+    if (options.prewarm_only) return nullptr;
+    host::die("Metal did not start on this Mac (see melee_port.log). Choose OpenGL: delete the line \"backend metal\" from melee_settings.txt.");
+  }
+#endif
   g_presentation = std::make_unique<LinuxPresentation>();
   g_presentation->options = options;
   RenderOptions& opts = g_presentation->options;
