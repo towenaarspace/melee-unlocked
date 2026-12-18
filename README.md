@@ -1,6 +1,6 @@
 ## Apple Silicon compatibility mode
 
-[Download Play Melee for Apple Silicon](https://github.com/towenaarspace/melee-unlocked/releases/tag/mac-arm64-v0.2.0) or build the app with `bash port/mac/package-arm64.sh`.
+[Download Play Melee for Apple Silicon](https://github.com/towenaarspace/melee-unlocked-macos-native/releases/tag/mac-arm64-v0.2.0) or build the app with `bash port/mac/package-arm64.sh`.
 
 This fork adds a native arm64 launcher and host diagnostics for macOS 15+.
 Gameplay uses the Intel host and game library in an **existing Mac installation**

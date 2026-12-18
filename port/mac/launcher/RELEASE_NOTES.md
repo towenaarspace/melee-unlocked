@@ -1,5 +1,5 @@
 <!-- Template for port/mac/launcher/ci-release.sh: {VERSION}, {BASE}, {COMMIT}, {SHA256}. -->
-[Download Melee Unlocked Launcher {VERSION} for Apple Silicon](https://github.com/towenaarspace/melee-unlocked/releases/download/mac-launcher-v{VERSION}/Melee-Unlocked-Launcher-macos-arm64-{VERSION}.zip)
+[Download Melee Unlocked Launcher {VERSION} for Apple Silicon](https://github.com/towenaarspace/melee-unlocked-macos-native/releases/download/mac-launcher-v{VERSION}/Melee-Unlocked-Launcher-macos-arm64-{VERSION}.zip)
 
 **Based on the official [Melee Unlocked {BASE}](https://github.com/hero88go/melee-unlocked/releases/tag/v{BASE}) release.** A version with a fourth number (for example 1.0.89.2) is a Mac-only fix build on top of that release; the game itself is the same.
 
@@ -36,7 +36,7 @@ Quit Dolphin and Slippi Dolphin first. With an official-mode adapter (`057e:0337
 
 ### Source
 
-Branch [`mac-launcher-port`](https://github.com/towenaarspace/melee-unlocked/tree/mac-launcher-port) (`{COMMIT}`). Build with `bash port/mac/launcher/package-launcher.sh`, which needs Homebrew `qt`, `sdl2`, `sdl3` (for sdl2-compat), `curl`, `openssl@3`, `libusb`, `cmake` and `ninja`. Qt 6 is linked dynamically under the LGPLv3 (source at qt.io). The project's LICENSE and NOTICE are in `Contents/Resources`.
+Branch [`mac-launcher-port`](https://github.com/towenaarspace/melee-unlocked-macos-native/tree/mac-launcher-port) (`{COMMIT}`). Build with `bash port/mac/launcher/package-launcher.sh`, which needs Homebrew `qt`, `sdl2`, `sdl3` (for sdl2-compat), `curl`, `openssl@3`, `libusb`, `cmake` and `ninja`. Qt 6 is linked dynamically under the LGPLv3 (source at qt.io). The project's LICENSE and NOTICE are in `Contents/Resources`.
 
 **ZIP SHA-256**  
 `{SHA256}`

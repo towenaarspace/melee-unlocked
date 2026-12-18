@@ -10,7 +10,7 @@
 #define MELEE_MAC_LAUNCHER_VERSION MELEE_PORT_VERSION
 #endif
 
-constexpr const char* kMacRepo = "towenaarspace/melee-unlocked";
+constexpr const char* kMacRepo = "towenaarspace/melee-unlocked-macos-native";
 constexpr const char* kMacTagPrefix = "mac-launcher-v";
 constexpr const char* kMacBundleId = "space.towenaar.melee-unlocked-launcher";
 
