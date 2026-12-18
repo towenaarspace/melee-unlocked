@@ -906,6 +906,8 @@ std::wstring bare_name(const std::wstring& n) { const size_t h = n.find(L'#'); r
 struct PendingInvite { std::wstring name; std::string user; ULONGLONG at = 0; };
 std::vector<PendingInvite> g_invites;
 std::pair<std::string, std::string> g_party_error_shown;
+std::set<std::string> g_game_room_codes;   // invites that named a game's Friends lobby room (invite_code_in)
+std::string g_game_route_tried;            // the one code a refused launcher join retried through the game
 std::string g_pass_retry_code;              // a room that asked for its password: asked of the player, then joined again
 constexpr UINT kPassRetryMsg = WM_APP + 141;   // posted from the paint (no dialog while painting)
 launcher::yglobby::GameLobby party_lobby() {
@@ -928,7 +930,12 @@ std::wstring invite_text(const std::string& code) {
   // A room with a password says so (12-11): the friend's launcher asks for it before their game starts.
   const auto lobby = launcher::yglobby::game_lobby();
   const bool locked = lobby.active && lobby.hosting && lobby.locked && lobby.code == code;
-  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")" + (locked ? L" (password)" : L"");
+  // A room the game holds (its Friends lobby) says so: a launcher joining it as a launcher room was refused by YouGame
+  // (12-17, Ian: "every time I accept an invite it says YouGame refused the room connection"). The friend's launcher
+  // joins it through the game instead (party_join).
+  const bool game_room = lobby.active && lobby.code == code;
+  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")" + (locked ? L" (password)" : L"") +
+         (game_room ? L" (game room)" : L"");
 }
 std::string invite_code_in(const std::string& text) {
   const std::string key = "(party code ";
@@ -939,6 +946,7 @@ std::string invite_code_in(const std::string& text) {
   const std::string code = text.substr(at + key.size(), end - at - key.size());
   if (!launcher::room::valid_code(code)) return {};
   if (text.find("(password)", end) != std::string::npos) launcher::yglobby::note_room_locked(code);   // its Join asks first
+  if (text.find("(game room)", end) != std::string::npos) g_game_room_codes.insert(code);   // joined through the game
   return code;
 }
 void invite_to_party(const std::string& user, const std::wstring& name) {
@@ -1059,6 +1067,10 @@ bool party_join(const std::string& code) {
     launcher::yglobby::set_party_pass(code, pass);
   }
   g_party_error_shown = {};
+  if (g_game_room_codes.count(code)) {   // the inviter's game holds this room: the game joins it (its own Join route)
+    launcher::yglobby::join_text(std::wstring(code.begin(), code.end()), toast);
+    return true;
+  }
   launcher::room::open(code, 0, false, launcher::room::kPublic, launcher::yglobby::party_pass(code));   // its password, if asked
   return true;
 }
@@ -1112,6 +1124,11 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
       if (room.error == "This room needs a password." || room.error == "Wrong password.") {
         g_pass_retry_code = room.code;
         PostMessageW(g_window, kPassRetryMsg, 0, 0);
+      } else if (room.error == "YouGame refused the room connection." && !room.code.empty() && g_game_route_tried != room.code) {
+        // An invite from an older version names a game's room without saying so: YouGame refuses it as a launcher
+        // room. Once per code, the game's own Join route is tried instead (12-17, Ian).
+        g_game_route_tried = room.code;
+        launcher::yglobby::join_text(w(room.code), toast);
       } else toast(w(room.error));
     }
   } else g_party_error_shown = {};

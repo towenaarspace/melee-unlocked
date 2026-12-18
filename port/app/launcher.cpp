@@ -773,6 +773,24 @@ std::string slippi_account_line() {
       if (g_slippi_fresh_uid == uid && !g_slippi_fresh_name.empty()) name = g_slippi_fresh_name;
       if (g_slippi_fresh_uid == uid && !g_slippi_fresh_code.empty()) code = g_slippi_fresh_code;
     }
+    // A nickname changed in the Slippi Launcher reached the game only after Slippi Dolphin was opened once, the one
+    // that rewrites user.json (12-17, a player: "you have to open Slippi, then Dolphin and Melee through Slippi for it
+    // to apply"). The server's name goes into this install's own copy, which the game reads first. Same account only.
+    if (name != "?" && !name.empty() && name != slippi::account::text(profile.data, "displayName") &&
+        code == slippi::account::text(profile.data, "connectCode")) {
+      nlohmann::json updated = profile.data;
+      updated["displayName"] = name;
+      const auto local = std::filesystem::path(g_dir) / "User" / "Slippi" / "user.json";
+      std::error_code ec;
+      std::filesystem::create_directories(local.parent_path(), ec);
+      std::ofstream out(local, std::ios::binary | std::ios::trunc);
+      out << updated.dump(2);
+      if (out) {
+        out.close();
+        slippi_account_keep(slippi::account::Profile{local, updated});
+        log_line("slippi: the nickname changed on Slippi's server: the game uses it now");
+      }
+    }
     if (name.empty()) name = "?";
     launcher::lobby::set_account(name, code);
     return "Slippi account: " + name + " (" + code + ")";

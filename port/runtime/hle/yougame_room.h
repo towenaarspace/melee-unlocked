@@ -288,6 +288,7 @@ template<class Room> bool rejoin_own(Room& r, const RoomIO& io) {
 template<class Room> void pump_room(Room* r, std::mutex& mutex, const RoomIO& io) {
   uint64_t last_ping = 0, reopen_at = 0, probe_at = 0;
   int own_rejoins = 0;
+  uint64_t own_rejoined_at = 0;
   bool rejoin_pending = false, awaiting_welcome = false, links_ended = false, room_closed = false, recovered_match_known = false;
   std::string recovered_match;
   const bool broker = r->socket->brokered();
@@ -320,9 +321,12 @@ template<class Room> void pump_room(Room* r, std::mutex& mutex, const RoomIO& io
     if (!got && r->socket->closed()) {
       { std::lock_guard<std::mutex> lock(mutex); r->participants = json::array(); }
       if (!broker) {
-        // Three rejoins per room at most: a room that keeps dropping us ends as before.
+        // Three rejoins in a row at most: a room that keeps dropping us ends as before. The count starts again
+        // once the connection has held for two minutes (12-16, a 6-player Friends lobby: its room lives across
+        // every match of the evening, and its fourth drop of the night took that player out of the lobby).
+        if (own_rejoins && io.clock() - own_rejoined_at >= 120000) own_rejoins = 0;
         if (r->stop || own_rejoins >= 3 || !io.own_drop()) { room_closed = true; break; }
-        ++own_rejoins;
+        ++own_rejoins; own_rejoined_at = io.clock();
         if (!rejoin_own(*r, io)) { room_closed = true; break; }
         continue;
       }

@@ -208,6 +208,20 @@ static u32 lab_pressed(void)
     return pressed;
 }
 
+/* A savestate is the game's memory, the pads' "pressed this frame" bits included. Saved on a frame where D-pad Left
+ * was also pressed (D-pad mashing, ZETETIK 12-17), every load brought that press back and the next frame loaded
+ * again, for ever: the game looked frozen. The lab's keys are cleared before a save and after a load, so a state
+ * never carries one. */
+static void lab_keys_clear(void)
+{
+    const u32 keys = HSD_PAD_DPADDOWN | HSD_PAD_DPADUP | HSD_PAD_DPADLEFT | HSD_PAD_DPADRIGHT;
+    int port;
+    for (port = 0; port < 4; port++) {
+        HSD_PadCopyStatus[port].trigger &= ~keys;
+        HSD_PadGameStatus[port].trigger &= ~keys;
+    }
+}
+
 static int lab_bubbles_shown;   /* the lab last set a bubble display (not the model only) */
 
 static void lab_bubbles(void)
@@ -376,6 +390,8 @@ void mu_lab_frame_begin(void)
         if (lab_saved && lab_rec_len > 0 && lab_loop()) {
             mu_alarms_hold();
             lab_command(CMD_LAB_LOAD);
+            lab_keys_clear();
+        lab_keys_clear();
             mu_alarms_release();
             lab_mode = LAB_PLAYING;
             lab_pos = 0;
@@ -385,7 +401,7 @@ void mu_lab_frame_begin(void)
         if (lab_mode == LAB_RECORDING) {
             lab_mode = LAB_IDLE;
             OSReport("[lab] recording stopped, %d frames\n", lab_rec_len);
-        } else if (lab_command(CMD_LAB_SAVE) == 0) {
+        } else if ((lab_keys_clear(), lab_command(CMD_LAB_SAVE)) == 0) {
             lab_saved = 1;
             lab_mode = LAB_RECORDING;
             lab_rec_len = 0;
@@ -395,18 +411,20 @@ void mu_lab_frame_begin(void)
     } else if ((pressed & HSD_PAD_DPADUP) && lab_saved && lab_rec_len > 0) {
         mu_alarms_hold();
         lab_command(CMD_LAB_LOAD);
+        lab_keys_clear();
         mu_alarms_release();
         lab_mode = LAB_PLAYING;
         lab_pos = 0;
         OSReport("[lab] playing back %d frames\n", lab_rec_len);
     } else if (pressed & HSD_PAD_DPADRIGHT) {
-        if (lab_command(CMD_LAB_SAVE) == 0) {
+        if ((lab_keys_clear(), lab_command(CMD_LAB_SAVE)) == 0) {
             lab_saved = 1;
             OSReport("[lab] state saved\n");
         }
     } else if ((pressed & HSD_PAD_DPADLEFT) && lab_saved) {
         mu_alarms_hold();   /* timers are hardware: they keep their schedule through a load */
         lab_command(CMD_LAB_LOAD);
+        lab_keys_clear();
         mu_alarms_release();
         lab_mode = LAB_IDLE;   /* a plain return stops any recording or playback */
         OSReport("[lab] state loaded\n");

@@ -357,7 +357,7 @@ bool gmSquad_OnlineBudget(void)
     }
     gmSquad_GetBudgets(&main_bytes, &animation_bytes);
     if (main_bytes < MU_SQUAD_ONLINE_ALLM || animation_bytes < MU_SQUAD_ONLINE_ALLA) {
-        online_error = online_friend ? friend_refused : "This platform cannot meet Squad Strike memory budgets.";
+        online_error = online_friend ? friend_refused : "Squad Strike online needs Training Mode CE off (Mods), then a restart.";
         search_refused = true;
         OSReport("squad: platform below online budget, search refused (%u/%u)\n", main_bytes, animation_bytes);
         return false;

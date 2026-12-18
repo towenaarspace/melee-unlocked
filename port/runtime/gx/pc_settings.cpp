@@ -5205,6 +5205,13 @@ static void draw_native_practice(SettingsState& state, RenderOptions& options,
     f.search.searching = practice.phase == Phase::Searching;
     f.search.mode = slippi::native_practice::match_mode_name(practice.mode);
     f.search.elapsed = slippi::native_practice::format_search_duration(practice.search_ticks);
+    // A search kept from the character select (L+R into Training) is a search too: the row said "Off" while the
+    // banner above it said Searching (ZETETIK 12-17). The row shows the kept one, its own mode and time.
+    if (!f.search.searching && practice.kept.stage == 1) {
+      f.search.searching = true;
+      f.search.mode = practice.kept.mode;
+      f.search.elapsed = slippi::native_practice::format_search_duration((uint32_t)((uint64_t)practice.kept.elapsed_ms * 60 / 1000));
+    }
     f.search.state = matchmaking_state_text(practice.matchmaking_state);
     f.search.opponent = practice.opponent;
     f.search.code = practice.connect_code;

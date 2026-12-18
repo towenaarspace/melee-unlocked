@@ -129652,9 +129652,15 @@ index e53d9b953..cd1a43217 100644
              }
          }
      }
-@@ -485,7 +496,23 @@ void grInishie2_801FD448(HSD_GObj* gobj)
+@@ -485,7 +496,29 @@ void grInishie2_801FD448(HSD_GObj* gobj)
      Ground* gp_2;
  
++#ifdef MU_NATIVE
++    { extern int mu_readable_ptr(const void* p);   /* 1.0.94 report: Birdo held 0x134, not a stage part */
++      if ((uintptr_t) gobj < 0x10000 || !mu_readable_ptr(gobj)) {
++          return;
++      } }
++#endif
      gp = GET_GROUND(gobj);
 -    gp_2 = GET_GROUND(gp->u.inishie22.xC8);
 +#ifdef MU_NATIVE
@@ -129677,7 +129683,7 @@ index e53d9b953..cd1a43217 100644
  
      gp_2->u.inishie2.xC4_flags.b3 = 1; // Set bit 4 (0x10)
  
-@@ -529,8 +556,8 @@ void grInishie2_801FD4F0(Ground_GObj* gobj)
+@@ -529,8 +562,8 @@ void grInishie2_801FD4F0(Ground_GObj* gobj)
      vec.y = yakumono_param->unk14[spawn_side].y;
      vec.z = yakumono_param->unk14[spawn_side].z;
      HSD_JObjSetTranslate(temp_r29, &vec);
@@ -129688,7 +129694,7 @@ index e53d9b953..cd1a43217 100644
  }
  
  bool grInishie2_801FD64C(Ground_GObj* gobj)
-@@ -548,11 +575,11 @@ void grInishie2_801FD654(Ground_GObj* gobj)
+@@ -548,11 +581,11 @@ void grInishie2_801FD654(Ground_GObj* gobj)
      jobj = GET_JOBJ(gobj);
      gp = GET_GROUND(gobj);
      if (gp->u.inishie22.xC4 != 0) {
@@ -129702,7 +129708,7 @@ index e53d9b953..cd1a43217 100644
  }
  
  void grInishie2_801FD740(Ground_GObj* gobj) {}
-@@ -584,7 +611,7 @@ void grInishie2_801FD7A8(HSD_GObj* gobj)
+@@ -584,7 +617,7 @@ void grInishie2_801FD7A8(HSD_GObj* gobj)
              gp->u.inishie2.xC4_flags.b4 = 0;
  
              if (gobj_2 != NULL) {
@@ -129711,7 +129717,7 @@ index e53d9b953..cd1a43217 100644
              }
          }
      }
-@@ -723,7 +750,7 @@ void grInishie2_801FDE8C(Ground_GObj* gobj)
+@@ -723,7 +756,7 @@ void grInishie2_801FDE8C(Ground_GObj* gobj)
      Ground* gp = GET_GROUND(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
      grInishie2_801FD824(gobj);
@@ -129720,7 +129726,7 @@ index e53d9b953..cd1a43217 100644
  }
  
  bool grInishie2_801FDED0(Ground_GObj* gobj)
-@@ -750,7 +777,7 @@ static inline void grInishie2_801FDED8_inline(HSD_GObj* gobj)
+@@ -750,7 +783,7 @@ static inline void grInishie2_801FDED8_inline(HSD_GObj* gobj)
      lb_8000B1CC(Ground_801C3FA4(gobj, 0), NULL, &pos);
  
      if ((checkBlastZone(&pos) != 0) && gp->u.inishie23.xC8_flags.b0) {
@@ -129729,7 +129735,7 @@ index e53d9b953..cd1a43217 100644
          Ground* gp_2 = GET_GROUND(gobj_2);
          gp_2->u.inishie2.xC4_flags.b4 = 1;
          gp_2->u.inishie2.xCC =
-@@ -762,7 +789,7 @@ static inline void grInishie2_801FDED8_inline(HSD_GObj* gobj)
+@@ -762,7 +795,7 @@ static inline void grInishie2_801FDED8_inline(HSD_GObj* gobj)
  
  void grInishie2_801FDED8(Ground_GObj* gobj)
  {
@@ -129738,7 +129744,7 @@ index e53d9b953..cd1a43217 100644
      grInishie2_801FD9EC(gobj);
  
      grInishie2_801FDED8_inline(gobj);
-@@ -780,7 +807,7 @@ void grInishie2_801FDFE4(Ground_GObj* gobj) {}
+@@ -780,7 +813,7 @@ void grInishie2_801FDFE4(Ground_GObj* gobj) {}
  
  DynamicsDesc* grInishie2_801FDFE8(enum_t arg)
  {
