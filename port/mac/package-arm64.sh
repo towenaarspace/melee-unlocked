@@ -24,7 +24,7 @@ cp port/mac/PlayMelee.mm "$app/Contents/Resources/"
 cp port/mac/orca_bridge.h "$app/Contents/Resources/"
 usb=port/third_party/libusb
 cp "$usb/COPYING" "$app/Contents/Resources/libusb-LICENSE"
-echo 'Sources at https://github.com/towenaarspace/melee-unlocked/tree/mac-arm64 including port/third_party/libusb. Build with bash port/mac/package-arm64.sh.' > "$app/Contents/Resources/Source.txt"
+echo 'Sources at https://github.com/towenaarspace/melee-unlocked-macos-native/tree/mac-arm64 including port/third_party/libusb. Build with bash port/mac/package-arm64.sh.' > "$app/Contents/Resources/Source.txt"
 mkdir -p "$app/Contents/Frameworks"
 lib="$app/Contents/Frameworks/libusb.dylib"
 /usr/bin/clang -arch arm64 -mmacosx-version-min=15.0 -O2 -I"$usb/Xcode" -I"$usb/libusb" -I"$usb/libusb/os" \

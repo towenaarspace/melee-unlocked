@@ -13,7 +13,7 @@ release_title() {
   if [ "$1" = "$2" ]; then echo "Melee Unlocked Launcher $1 for Apple Silicon"
   else echo "Melee Unlocked Launcher $1 for Apple Silicon (Mac build ${1##*.} of Melee Unlocked $2)"; fi
 }
-FORK="${FORK:-towenaarspace/melee-unlocked}"
+FORK="${FORK:-towenaarspace/melee-unlocked-macos-native}"
 UPSTREAM="${UPSTREAM:-hero88go/melee-unlocked}"
 BRANCH="${BRANCH:-mac-launcher-port}"
 DRY_RUN="${DRY_RUN:-0}"

@@ -1,6 +1,6 @@
 ## Orca controller support
 
-Use [Play Melee v0.2.0](https://github.com/towenaarspace/melee-unlocked/releases/tag/mac-arm64-v0.2.0)
+Use [Play Melee v0.2.0](https://github.com/towenaarspace/melee-unlocked-macos-native/releases/tag/mac-arm64-v0.2.0)
 or run `bash port/mac/package-arm64.sh` and unzip `build-mac-arm64/Play-Melee-arm64.zip`.
 The standalone diagnostics executable below does not include the USB bridge.
 
