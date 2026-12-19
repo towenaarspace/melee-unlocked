@@ -916,6 +916,7 @@ void play_installed(const Installed& m) {
         extra.insert(extra.end(), {"--mod-gci", entry.second.path});
   }
   extra.insert(extra.end(), {"--card-dir", g_dir + "/User/GC/Mods/" + m.key});
+  if (m.kind == "tmce") extra.insert(extra.end(), {"--open-mode", "tmce"});   // its own menu, not the main menu (ZETETIK 12-18)
   play(extra);
 }
 

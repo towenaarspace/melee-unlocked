@@ -955,7 +955,40 @@ static void check_replay_takeover_routes() {
   CHECK(host::replay_takeover_source(-1, 0b1111, 0) == -1);
 }
 
+// A box or vJoy feeder whose C-stick is on Z/Rz while the pad also declares Rx/Ry (a B0XX 12-18).
+static void check_cstick_watch() {
+  using namespace host;
+  const unsigned all = 0x7f;
+  {   // C-stick on Z/Rz: Rx/Ry never move, Z is pushed: the other pair is taken
+    HidCstickWatch w; int8_t d[8] = {};
+    CHECK(!hid_cstick_watch(w, d, all, true));   // the rest report
+    d[2] = 80; CHECK(hid_cstick_watch(w, d, all, true));
+    d[2] = 0; CHECK(hid_cstick_watch(w, d, all, true));   // stays once taken
+    d[3] = 80; CHECK(!hid_cstick_watch(w, d, all, true));   // the picked pair moved: back for good
+    d[3] = 0; d[2] = 80; CHECK(!hid_cstick_watch(w, d, all, true));
+  }
+  {   // a pad whose C-stick is on Rx/Ry and its right trigger on Z (rests at its end): never moved over
+    HidCstickWatch w; int8_t d[8] = {}; d[2] = -128;
+    CHECK(!hid_cstick_watch(w, d, all, true));
+    d[2] = 127; CHECK(!hid_cstick_watch(w, d, all, true));
+  }
+  {   // the real C-stick moved first: a later push on the other pair changes nothing
+    HidCstickWatch w; int8_t d[8] = {};
+    CHECK(!hid_cstick_watch(w, d, all, true));
+    d[4] = -70; CHECK(!hid_cstick_watch(w, d, all, true));
+    d[4] = 0; d[5] = 80; CHECK(!hid_cstick_watch(w, d, all, true));
+  }
+  {   // a small wobble is no push; a pad without both pairs is left alone
+    HidCstickWatch w; int8_t d[8] = {};
+    CHECK(!hid_cstick_watch(w, d, all, true));
+    d[2] = 40; CHECK(!hid_cstick_watch(w, d, all, true));
+    HidCstickWatch v; int8_t e[8] = {};
+    CHECK(!hid_cstick_watch(v, e, 0x1f, true)); e[2] = 80; CHECK(!hid_cstick_watch(v, e, 0x1f, true));
+  }
+}
+
 int main() {
+  check_cstick_watch();
   check_replay_takeover_routes();
   check_signed_field_byte();
   check_axis_roles();

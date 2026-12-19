@@ -27,6 +27,10 @@ class SocketOpenRetryWiringTest(unittest.TestCase):
         self.assertIn("if (last_net_error_ != kNameNotResolved && last_net_error_ != kCannotConnect) return false;", self.open)
         self.assertEqual(self.open.count("open_once(address, error, timeout, cancelled)"), 2)
 
+    def test_a_room_full_refusal_gets_the_same_one_retry(self):
+        self.assertIn('find("answered 409")', self.open)
+        self.assertIn("const int wait_ms = room_full ? 3000 : 1000;", self.open)
+
     def test_the_wait_ends_when_the_search_is_cancelled(self):
         wait = body(self.open, "for (int waited = 0;", "host::log(")
         self.assertIn("if (cancelled && cancelled()) return false;", wait)

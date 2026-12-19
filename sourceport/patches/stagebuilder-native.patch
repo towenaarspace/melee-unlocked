@@ -85,6 +85,22 @@ index 97ded94..7174aa0 100644
  }
  
  static void grLast_OnLoad(void) {}
+@@ -810,7 +816,14 @@ static int grLast_8021B5C4(Ground_GObj* gobj)
+         break;
+     case 9:
+         aobj = grAnime_801C8318(gp->u.map.lv_gobj[3], grNLa_803E8010[3][2], 7);
+-        HSD_ASSERT(0x3F4, aobj);
++#ifdef MU_NATIVE
++        if (aobj == NULL) {   /* 1.0.95 report (Linux, online, Final Destination): the backdrop's animation was missing */
++            result = 10;
++            break;
++        }
++#else
++        HSD_ASSERT(0x3F4, aobj);
++#endif
+         if (aobj->curr_frame == 100) {
+             result = 10;
+         }
 diff --git a/src/melee/gr/ground.c b/src/melee/gr/ground.c
 index 7bd89cc..d3e7055 100644
 --- a/src/melee/gr/ground.c

@@ -81,6 +81,7 @@ std::function<void()> g_open_connect;   // muOpenConnect (set_open_connect)
 std::function<std::string(const std::string&, bool*)> g_resolve;   // muResolve (set_resolve)
 std::function<std::string()> g_lobby_view;   // muLobbyView (set_lobby_view)
 std::function<bool(const std::string&, const std::string&)> g_party_invite;   // muPartyInvite (set_party_invite)
+std::function<bool(const std::string&)> g_party_join;   // muPartyJoin (set_party_join)
 std::function<std::string()> g_dm_inbox;   // muDmInbox (set_dm_inbox)
 std::function<bool(const std::string&, const std::string&)> g_dm_send;   // muDmSend (set_dm_send)
 std::function<bool(const std::string&)> g_public_send;   // muPublicSend (set_public_send)
@@ -1436,6 +1437,7 @@ void set_party_invite(std::function<bool(const std::string&, const std::string&)
   std::lock_guard<std::mutex> lock(g_mutex);
   g_party_invite = std::move(handler);
 }
+void set_party_join(std::function<bool(const std::string&)> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_party_join = std::move(handler); }
 void set_lobby_view(std::function<std::string()> handler) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_lobby_view = std::move(handler);
@@ -1581,6 +1583,13 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       std::function<bool(const std::string&, const std::string&)> handler;
       { std::lock_guard<std::mutex> lock(g_mutex); handler = g_party_invite; }
       const bool ok = handler && handler(q.value("user", std::string()), q.value("name", std::string()));
+      return reply(200, {{"ok", ok}});
+    }
+    if (type == "muPartyJoin") {   // the game's chat card: join this launcher-held room here (owner 12-17)
+      std::function<bool(const std::string&)> handler;
+      { std::lock_guard<std::mutex> lock(g_mutex); handler = g_party_join; }
+      const std::string code = q.value("code", std::string());
+      const bool ok = handler && !code.empty() && code.size() <= 64 && handler(code);
       return reply(200, {{"ok", ok}});
     }
     if (type == "muLobbyView") {

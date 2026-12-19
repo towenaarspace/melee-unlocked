@@ -887,7 +887,8 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
   if (!g_kb.open && ctrl && !alt && vk == 'H' && can_fold_locked()) { fold_locked(); return true; }   // Ctrl+H: chat on the select, hide / show
   if (!g_kb.open) {
     if (ctrl || alt || (bound_live && g_in_match) || !available_locked()) return false;
-    if (vk != 'Y' && vk != 'U' && vk != kVkReturn) return false;
+    // Owner 12-17: Enter picks things in the menus and opened the chat too; only Y (and U for the team) open it.
+    if (vk != 'Y' && vk != 'U') return false;
     if (vk == 'U' && g_in_match && !g_room && (!g_session.teams || g_session.local_team >= wire::kPorts)) {
       note("Team chat is unavailable in this match");
       return true;
@@ -1264,9 +1265,12 @@ void test_tick() {
   const double t = (double)(now - g_available_since) / 1000.0;
   for (Step& s : g_steps) {
     if (s.done || t < s.at) continue;
+    // "roomsay" (tests on production): a room line, sent only once this player is in a room or its match, and never
+    // while the public channel would take it; it waits until then (so a test line can't reach real players).
+    if (s.what == "roomsay" && (public_target_locked() || !(g_room || (g_session_on && g_session.match)))) continue;
     s.done = true;
     host::log("chat: test step %s at %.1f s", s.what.c_str(), t);
-    if (s.what == "say" || s.what == "team") send_locked(s.text, s.what == "team", -1);
+    if (s.what == "say" || s.what == "team" || s.what == "roomsay") send_locked(s.text, s.what == "team", -1);
     else if (s.what == "burst") for (int k = 0; k < 5; ++k) send_locked(s.text + " " + std::to_string(k + 1), false, -1);
     else if (s.what == "mute") {
       bool found = false;

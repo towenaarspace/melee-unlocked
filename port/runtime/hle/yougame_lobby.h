@@ -496,6 +496,8 @@ class Session {
   // The room has a password this host set (Create room's, 12-08): the launcher marks it locked for friends (12-11).
   bool sent_password() const { return password_sent_ && !opt_.password.empty(); }
   int64_t friends_restore_rev_ = -1;   // the state revision a Doubles-left room was turned back to Friends at
+  int64_t stale_rev_ = -1;             // the state revision the last of those opens went out on
+  int stale_cpus_ = -1;                // CPU seats the room already held when this host first saw it (bit per seat), see below
   uint8_t extra_reopened_ = 0;         // seats 4 and 5 this host reopened once (bit per seat), see below
   bool doubles() const { return (known_ ? state_.mode : opt_.mode) == "doubles"; }
   Profile profile() const { return opt_.profile; }
@@ -716,6 +718,25 @@ class Session {
       if (opt_.room_size >= 2) for (int i = opt_.room_size; i < state_.size; ++i) if (state_.seats[i].kind == Kind::Open) {
         json f = open_seat_frame(i, state_.rev); f["kind"] = "closed"; shared(f); break;   // one a state, as Doubles
       }
+      // ImpX and Hjalmar 12-18 (3v3: "the lobby gets full after 4 players", the limit set to 6): a held room keeps the CPU
+      // seats of an earlier session, and YouGame counts them, so friends are refused as "room full" (reproduced on
+      // production: 3 old CPUs, the host and 2 friends, the next 2 refused). CPUs the room held when this host first saw it
+      // are opened again, one a state; CPUs the host adds in this session stay.
+      if (stale_cpus_ < 0) {
+        stale_cpus_ = 0;
+        for (int i = 0; i < state_.size && i < 8; ++i) if (state_.seats[i].kind == Kind::Cpu) stale_cpus_ |= 1 << i;
+      }
+      // A refused open ("seat revision": another change got there first) is sent again on the next state, so the bit
+      // goes only once the seat is no longer that CPU.
+      for (int i = 0; i < state_.size && i < 8; ++i) if ((stale_cpus_ & (1 << i)) && state_.seats[i].kind != Kind::Cpu) stale_cpus_ &= ~(1 << i);
+      if (stale_cpus_ > 0 && stale_rev_ != state_.rev)
+        for (int i = 0; i < state_.size && i < 8; ++i)
+          if (stale_cpus_ & (1 << i)) {
+            stale_rev_ = state_.rev;
+            shared(open_seat_frame(i, state_.rev));
+            host::log("friends lobby: seat %d held a CPU from an earlier session: opened (rev %lld)", i, (long long) state_.rev);
+            break;   // one a state
+          }
       // KillerAndMX 12-12 ("5th player always says room is full", the room listed 2 extra players): a held room an older
       // build set up as four seats keeps seats 4 and 5 closed, and the 4-door select never shows them to reopen. The host
       // opens them once when the room is meant to hold them (its size, or all six). Seats 0 to 3 are the doors' own.

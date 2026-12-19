@@ -84,6 +84,8 @@ struct Slot {
   int32_t raw[8]{};
   int32_t val[8]{};        // the same, as the signed number a signed field carries
   int8_t dec[8]{};         // every axis as a stick value, for choosing one by moving it
+  bool dec_ready = false;  // dec holds a real report (the C-stick watch reads where the axes rested)
+  HidCstickWatch cwatch;   // the C-stick on the other axis pair (hid_cstick_watch)
   int32_t base_val[8]{};   // both, where hidpad_axis_capture_begin found them
   int8_t base_dec[8]{};
   bool fresh = false;
@@ -513,6 +515,15 @@ bool hidpad_raw_input(void* device_handle, const uint8_t* report, uint32_t size,
     }
   }
   if (s.triggers_on_rxry == 1) rxry = false;
+  // The C-stick on the other pair when the picked one never moves and that one does (hid_cstick_watch, a B0XX 12-18).
+  if (!s.haybox && s.dec_ready && s.triggers_on_rxry != 1 && roles[HID_ROLE_CSTICK_X] >= 7 && roles[HID_ROLE_CSTICK_Y] >= 7) {
+    const bool was = s.cwatch.other;
+    const bool other = hid_cstick_watch(s.cwatch, s.dec, present, rxry);
+    if (other != was)
+      host::log("hid pad %d: the C-stick is on %s (the other pair %s)", index + 1, (rxry != other) ? "Rx/Ry" : "Z/Rz",
+                other ? "moved while the first never did" : "stayed still");
+    if (other) rxry = !rxry;
+  }
   // Each one is the player's own choice when they made one (Controls, by moving it).
   const int used[4] = {hid_role_axis(roles, HID_ROLE_STICK_X, 0, present), hid_role_axis(roles, HID_ROLE_STICK_Y, 1, present),
                        hid_role_axis(roles, HID_ROLE_CSTICK_X, rxry ? 3 : 2, present),
@@ -595,6 +606,7 @@ bool hidpad_raw_input(void* device_handle, const uint8_t* report, uint32_t size,
     if (read_axis(i, value))
       s.dec[i] = hid_stick_value(s.axes[i].logical_min, s.axes[i].logical_max, s.axes[i].bits, (unsigned long)value,
                                  s.stick_enc[i] < 0 ? kStickDeclared : s.stick_enc[i], false);
+  s.dec_ready = true;
 
   uint32_t mask = 0;
   {

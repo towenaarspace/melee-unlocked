@@ -3633,7 +3633,11 @@ void Matchmaking::startYouGameMatchmaking(const char* status) {
 bool Matchmaking::youGameSearch(yougame::Search* search) {
   search->mode = (int)search_settings_.mode;
   // Our Slippi code goes with the match details, so a Blocklist on the other side can name us by it on YouGame.
-  if (User* u = slippi_user_ ? slippi_user_.get() : user_) search->slippi_code = u->GetUserInfo().connect_code;
+  if (User* u = slippi_user_ ? slippi_user_.get() : user_) {
+    search->slippi_code = u->GetUserInfo().connect_code;
+    // Our quick chat messages go along too (the Slippi login's own, else the defaults), so the other games show them.
+    search->chat_messages = u->GetUserChatMessages();
+  }
   if (search_settings_.friends_lobby) {
     // Its own mode (lobby::kSearchMode), no code and no 1v1 invite: find_match refuses anything else.
     search->friends_lobby = true;
@@ -3713,8 +3717,11 @@ void Matchmaking::takeYouGameMatch(const yougame::Match& match) {
     // The local player's address only has to differ from everyone else's external one, so
     // ingest_ticket takes the address that answered the punch for each remote.
     const std::string addr = p.local ? "0.0.0.0:" + std::to_string(host_port_) : p.address;
-    players.push_back({{"uid", p.id}, {"displayName", p.name}, {"connectCode", p.code}, {"port", p.port}, {"isLocalPlayer", p.local},
-                       {"ipAddress", addr}, {"ipAddressLan", addr}});
+    json entry = {{"uid", p.id}, {"displayName", p.name}, {"connectCode", p.code}, {"port", p.port}, {"isLocalPlayer", p.local},
+                  {"ipAddress", addr}, {"ipAddressLan", addr}};
+    // Each player's quick chat messages as their game sent them (parse_ticket keeps the defaults otherwise).
+    if (p.chat_messages.size() == 16) entry["chatMessages"] = p.chat_messages;
+    players.push_back(std::move(entry));
   }
   resp["players"] = players;
   display_provider_ = display::Provider::YouGame;

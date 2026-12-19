@@ -62,12 +62,13 @@ constexpr uint32_t kMatchStage = 0x8046B6A0 + 0x24C8 + 0x0E;
 constexpr uint32_t kSearchTimeoutTicks = 60 * 90;
 
 // Digital L and R are the click (0x40 and 0x20). Analog-only triggers never set those bits; a pull
-// past a light shield (100, the default analog depth) is the same hold. Resting travel stays under 43.
+// from 43 (where Melee's own analog shield starts; a box's light shield sends 49, SuperManko64 12-17) is the same
+// hold. Resting travel stays under 43.
 // A, Start, and whatever else the caller passes still cancel it.
 static bool lr_held(const host::PadState& p, uint16_t blocked) {
   if (p.button & blocked) return false;
-  const bool l = (p.button & 0x0040u) != 0 || p.trig_l >= 100;
-  const bool r = (p.button & 0x0020u) != 0 || p.trig_r >= 100;
+  const bool l = (p.button & 0x0040u) != 0 || p.trig_l >= 43;
+  const bool r = (p.button & 0x0020u) != 0 || p.trig_r >= 43;
   return l && r;
 }
 
@@ -2220,6 +2221,20 @@ void tick() {
       return;
     }
     host::log("arena: the Friends lobby's card was pressed off its select; nothing done");
+  }
+  // The Mods page's Play on Training Mode CE (ZETETIK 12-18: Play left him on the main menu and the plain Training
+  // select, so the mod looked off): straight into its own menu, the Event Match scene it takes over, once the main
+  // menu has been up half a second. No YouGame needed.
+  {
+    static bool tmce_opened = false;
+    static uint32_t tmce_menu_ticks = 0;
+    tmce_menu_ticks = major == 1 ? tmce_menu_ticks + 1 : 0;
+    if (!tmce_opened && host::options.open_mode == "tmce" && tmce_menu_ticks >= 30 && !slippi::playback::enabled()) {
+      tmce_opened = true;
+      host::log("open mode: tmce, Training Mode CE's menu");
+      request_major(0x2B);
+      return;
+    }
   }
   if (!yougame::active() && yougame::launcher() && !slippi::playback::enabled()) {
     if (major == 1) ++g_friend_menu_ticks;

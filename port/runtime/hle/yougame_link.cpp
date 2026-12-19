@@ -186,6 +186,31 @@ std::string hex64(uint64_t v) {
   return buf;
 }
 
+// Quick chat messages on the wire: 16 strings, each at most 64 bytes cut on a UTF-8 character boundary (the game
+// shows 25 characters). Anything else from the other side is refused whole and its player keeps the defaults.
+constexpr size_t kChatBytes = 64;
+std::string chat_cut(std::string s) {
+  if (s.size() <= kChatBytes) return s;
+  size_t n = kChatBytes;
+  while (n > 0 && (uint8_t(s[n]) & 0xC0) == 0x80) --n;   // never split a character
+  s.resize(n);
+  return s;
+}
+json chat_wire(const std::vector<std::string>& messages) {
+  json out = json::array();
+  for (const auto& m : messages) out.push_back(chat_cut(m));
+  return out;
+}
+std::vector<std::string> chat_from_wire(const json& j) {
+  if (!j.is_array() || j.size() != 16) return {};
+  std::vector<std::string> out;
+  for (const auto& m : j) {
+    if (!m.is_string()) return {};
+    out.push_back(chat_cut(m.get<std::string>()));
+  }
+  return out;
+}
+
 std::wstring wide(const std::string& s) {
   if (s.empty()) return {};
   int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -1185,13 +1210,21 @@ class Socket {
   // moment later works. One more try after a second, only for those two, before the player is told.
   bool open(const std::string& address, std::string* error, int timeout, const std::function<bool()>& cancelled) {
     if (open_once(address, error, timeout, cancelled)) return true;
+    // "409: Room is full" for a room the list showed with free seats (1.0.95 report, a 6-seat public room refused on
+    // every try): the seat this player held a moment ago, from the launcher's join or the last attempt, can still be
+    // counted until the rooms server lets it go. One more try 3 s later before the room is called full.
+    const bool room_full = refusal_.is_object() && refusal_.value("reason", std::string()).find("answered 409") != std::string::npos;
     constexpr DWORD kNameNotResolved = 12007, kCannotConnect = 12029;   // ERROR_WINHTTP_*; the Linux shim has no names for them
-    if (last_net_error_ != kNameNotResolved && last_net_error_ != kCannotConnect) return false;
-    for (int waited = 0; waited < 1000; waited += 50) {
+    if (!room_full) {
+      if (last_net_error_ != kNameNotResolved && last_net_error_ != kCannotConnect) return false;
+    }
+    const int wait_ms = room_full ? 3000 : 1000;
+    for (int waited = 0; waited < wait_ms; waited += 50) {
       if (cancelled && cancelled()) return false;
       Sleep(50);
     }
-    host::log("yougame: socket open: trying once more after WinHTTP %lu", (unsigned long)last_net_error_);
+    if (room_full) host::log("yougame: socket open: room full, trying once more after 3 s");
+    else host::log("yougame: socket open: trying once more after WinHTTP %lu", (unsigned long)last_net_error_);
     return open_once(address, error, timeout, cancelled);
   }
   bool open_once(const std::string& address, std::string* error, int timeout, const std::function<bool()>& cancelled) {
@@ -4040,6 +4073,16 @@ bool party_invite(const std::string& user, const std::string& name) {
     return false;
   }
 }
+bool party_join_launcher(const std::string& code) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || code.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muPartyJoin"}, {"code", code}}, 5000);
+    return answer.is_object() && answer.value("ok", false);
+  } catch (const std::exception& e) {
+    host::log("yougame: launcher room join: no answer (%s)", channel::log_text(e.what()).c_str());
+    return false;
+  }
+}
 bool open_launcher_connect() {
   // Straight to the launcher's bridge (never the app's channel): Connect is the launcher's own sign-in. The bridge
   // answers it with only the launch token, signed in or not.
@@ -6614,6 +6657,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
                                          links_mode ? "" : hex64(tokens[conn]));
         if (links_mode && relay_self) cand["relay"] = true;
         if (!search.slippi_code.empty()) cand["slippi"] = search.slippi_code.substr(0, 16);   // the other side's Blocklist
+        if (search.chat_messages.size() == 16) cand["chat"] = chat_wire(search.chat_messages);   // its quick chat shows ours
         if (!links_hello) cand["links"] = false;   // no YouGame links here: every seat of this match takes own UDP
         room->socket->send({{"t", "msg"}, {"to", conn}, {"d", std::move(cand)}});
         sent_at[conn] = now_ms();
@@ -6906,6 +6950,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
       const auto& c = cands[conn];
       player.slippi_code = player.local ? search.slippi_code
                                         : c.is_object() && c.count("slippi") && c["slippi"].is_string() ? c["slippi"].get<std::string>().substr(0, 16) : "";
+      player.chat_messages = player.local ? search.chat_messages : c.is_object() && c.count("chat") ? chat_from_wire(c["chat"])
+                                                                                                    : std::vector<std::string>{};
     }
     for (auto& peer : peers) if (peer.port == player.port) player.address = addr_string(peer.chosen);
     out.players.push_back(player);

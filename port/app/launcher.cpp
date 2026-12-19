@@ -2864,6 +2864,9 @@ void launch_game_now() {
     if (g_mod_launch_engine == "source" && !saved_layers)
       args += " --mod-iso \"" + g_mod_launch_iso + "\"";
     args += " --threaded-renderer --settings-path \"" + settings_ini_path() + "\"";
+    // Play on Training Mode CE opens its own menu (ZETETIK 12-18: the game stayed on the main menu and the plain
+    // Training select, so the mod looked off).
+    if (g_mod_launch_kind == "tmce") args += " --open-mode tmce";
     // Explicit Source layers take precedence over automatic layers. Keep enabled TE alongside a disc.
     if (g_mod_launch_engine == "source" && !saved_layers)
       for (const auto& entry : mod_manager::view().installed)
@@ -3490,6 +3493,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       launcher::yougame::set_party_invite([](const std::string& user, const std::string& name) {
         if (!g_lobby_beta) return false;
         launcher::skin::invite_from_game(user, name);
+        return true;
+      });
+      launcher::yougame::set_party_join([](const std::string& code) {   // owner 12-17: the game's chat card Join
+        if (!g_lobby_beta) return false;
+        launcher::skin::join_from_game(code);
         return true;
       });
       launcher::yougame::set_public_send([](const std::string& text) {   // owner 12-06: the game's public lines

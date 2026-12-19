@@ -46,7 +46,7 @@ void fit();
 void compact(int nav);   // only the sidebar, over the Classic rail, item `nav` selected (2 Game .. 5 Build)     // the launcher window changed size: cover it again
 inline int edition = 1;
 inline bool hide_public=false;
-inline int saved_privacy=1,saved_size=4,saved_mode=0,saved_stocks=4,saved_items=0;
+inline int saved_privacy=1,saved_size=6,saved_mode=0,saved_stocks=4,saved_items=0;
 void nav_icon(HDC dc,HWND window,int group,int x,int y,COLORREF color);
 inline bool mute_chat = false, mute_invites = false;
 void set_color(COLORREF theme);   // the theme colour the palette is made from
@@ -74,6 +74,7 @@ void toast_text(const std::wstring& s);   // a short line over the page for 4 s
 // The lobby beta's party: invite a player from any thread (the game's players list); the players invited and not
 // in yet, with the seconds each has left (for the game's party chip).
 void invite_from_game(const std::string& user, const std::string& name);
+void join_from_game(const std::string& code);   // a launcher-held room the game's chat card asked to join
 // M8 / M10: the rooms panel's width beside the chat (the divider), 360-478 (launcher.ini roomsplit).
 int room_split();
 void set_room_split(int width);
