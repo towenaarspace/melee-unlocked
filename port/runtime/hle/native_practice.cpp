@@ -2222,6 +2222,20 @@ void tick() {
     }
     host::log("arena: the Friends lobby's card was pressed off its select; nothing done");
   }
+  // The Mods page's Play on Training Mode CE (ZETETIK 12-18: Play left him on the main menu and the plain Training
+  // select, so the mod looked off): straight into its own menu, the Event Match scene it takes over, once the main
+  // menu has been up half a second. No YouGame needed.
+  {
+    static bool tmce_opened = false;
+    static uint32_t tmce_menu_ticks = 0;
+    tmce_menu_ticks = major == 1 ? tmce_menu_ticks + 1 : 0;
+    if (!tmce_opened && host::options.open_mode == "tmce" && tmce_menu_ticks >= 30 && !slippi::playback::enabled()) {
+      tmce_opened = true;
+      host::log("open mode: tmce, Training Mode CE's menu");
+      request_major(0x2B);
+      return;
+    }
+  }
   if (!yougame::active() && yougame::launcher() && !slippi::playback::enabled()) {
     if (major == 1) ++g_friend_menu_ticks;
     else g_friend_menu_ticks = 0;

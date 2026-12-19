@@ -3255,8 +3255,17 @@ void handle_get_player_settings(std::vector<uint8_t>& q) {
   auto mine = g_user->GetUserChatMessages();
   if (mine.size() == 16) by_player[0] = mine;
   for (auto& p : g_matchmaking->GetPlayerInfo()) if (p.port >= 1 && p.port <= 4) by_player[p.port - 1] = p.chat_messages;
+  const auto defaults = User::GetDefaultChatMessages();
   for (int i = 0; i < 4; ++i) {
-    if (by_player[i].size() != 16) by_player[i] = User::GetDefaultChatMessages();
+    if (by_player[i].size() != 16) by_player[i] = defaults;
+    // Whose quick chat each port shows (a player's own list or the defaults); hidden test runs name the first message.
+    if (i < (int)g_matchmaking->GetPlayerInfo().size()) {
+      const bool own = by_player[i] != defaults;
+      if (std::getenv("MELEE_NO_GC_ADAPTER"))   // tests only: players never set it
+        host::log("quick chat: port %d uses %s (first '%s')", i + 1, own ? "its own messages" : "the defaults", by_player[i][0].c_str());
+      else
+        host::log("quick chat: port %d uses %s", i + 1, own ? "its own messages" : "the defaults");
+    }
     for (int j = 0; j < 16; ++j) {
       std::string s = convert_string_for_game(by_player[i][j], 25);
       s.resize(51);

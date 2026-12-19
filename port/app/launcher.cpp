@@ -2864,6 +2864,9 @@ void launch_game_now() {
     if (g_mod_launch_engine == "source" && !saved_layers)
       args += " --mod-iso \"" + g_mod_launch_iso + "\"";
     args += " --threaded-renderer --settings-path \"" + settings_ini_path() + "\"";
+    // Play on Training Mode CE opens its own menu (ZETETIK 12-18: the game stayed on the main menu and the plain
+    // Training select, so the mod looked off).
+    if (g_mod_launch_kind == "tmce") args += " --open-mode tmce";
     // Explicit Source layers take precedence over automatic layers. Keep enabled TE alongside a disc.
     if (g_mod_launch_engine == "source" && !saved_layers)
       for (const auto& entry : mod_manager::view().installed)

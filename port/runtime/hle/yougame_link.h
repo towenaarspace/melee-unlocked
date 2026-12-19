@@ -327,6 +327,9 @@ struct Search {
   // This player's Slippi connect code (empty when not signed in to Slippi): sent with the match details so the other
   // player's Blocklist can name them by it on YouGame too (owner 11-28). Older builds ignore it.
   std::string slippi_code;
+  // This player's 16 quick chat messages (Slippi's chatMessages, empty: the defaults): sent with the match details
+  // so the other players' games show this player's own messages, as Slippi's matchmaking does. Older builds ignore it.
+  std::vector<std::string> chat_messages;
   std::string friend_room;    // internal invite; never an opponent connect code
   uint16_t udp_port = 0;      // the netplay port; STUN and the punch run from it so the NAT mapping is the one ENet uses
   bool udp_port_fixed = false;   // udp_port was asked for (a fixed Slippi port): bound explicitly, else the system picks
@@ -359,6 +362,7 @@ struct Player {
   bool local = false;
   std::string id, name, code; // id: the room's player id
   std::string slippi_code;    // the Slippi connect code that player's game sent, empty when none (Blocklist)
+  std::vector<std::string> chat_messages;   // that player's 16 quick chat messages, empty when its game sent none
   std::string address;        // virtual "ip:port" in direct mode, otherwise the punched address; empty locally
 };
 

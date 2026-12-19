@@ -186,6 +186,31 @@ std::string hex64(uint64_t v) {
   return buf;
 }
 
+// Quick chat messages on the wire: 16 strings, each at most 64 bytes cut on a UTF-8 character boundary (the game
+// shows 25 characters). Anything else from the other side is refused whole and its player keeps the defaults.
+constexpr size_t kChatBytes = 64;
+std::string chat_cut(std::string s) {
+  if (s.size() <= kChatBytes) return s;
+  size_t n = kChatBytes;
+  while (n > 0 && (uint8_t(s[n]) & 0xC0) == 0x80) --n;   // never split a character
+  s.resize(n);
+  return s;
+}
+json chat_wire(const std::vector<std::string>& messages) {
+  json out = json::array();
+  for (const auto& m : messages) out.push_back(chat_cut(m));
+  return out;
+}
+std::vector<std::string> chat_from_wire(const json& j) {
+  if (!j.is_array() || j.size() != 16) return {};
+  std::vector<std::string> out;
+  for (const auto& m : j) {
+    if (!m.is_string()) return {};
+    out.push_back(chat_cut(m.get<std::string>()));
+  }
+  return out;
+}
+
 std::wstring wide(const std::string& s) {
   if (s.empty()) return {};
   int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -6632,6 +6657,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
                                          links_mode ? "" : hex64(tokens[conn]));
         if (links_mode && relay_self) cand["relay"] = true;
         if (!search.slippi_code.empty()) cand["slippi"] = search.slippi_code.substr(0, 16);   // the other side's Blocklist
+        if (search.chat_messages.size() == 16) cand["chat"] = chat_wire(search.chat_messages);   // its quick chat shows ours
         if (!links_hello) cand["links"] = false;   // no YouGame links here: every seat of this match takes own UDP
         room->socket->send({{"t", "msg"}, {"to", conn}, {"d", std::move(cand)}});
         sent_at[conn] = now_ms();
@@ -6924,6 +6950,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
       const auto& c = cands[conn];
       player.slippi_code = player.local ? search.slippi_code
                                         : c.is_object() && c.count("slippi") && c["slippi"].is_string() ? c["slippi"].get<std::string>().substr(0, 16) : "";
+      player.chat_messages = player.local ? search.chat_messages : c.is_object() && c.count("chat") ? chat_from_wire(c["chat"])
+                                                                                                    : std::vector<std::string>{};
     }
     for (auto& peer : peers) if (peer.port == player.port) player.address = addr_string(peer.chosen);
     out.players.push_back(player);

@@ -38,6 +38,9 @@ def main():
     ap.add_argument('--older', default='', help='YouGame allows only this release: one game, expect the offer and the restart')
     ap.add_argument('--capture', type=int, default=0, help='a picture every N presented frames in each game folder (shots/)')
     ap.add_argument('--friends', action='store_true', help='Friends: each game types the code of the other player')
+    ap.add_argument('--quick-chat', action='store_true',
+                    help="each game signed in to its own test Slippi account with its own 16 quick chat messages: "
+                         "each game must use the other player's messages for the other port (Slippi's matchmaking does)")
     ap.add_argument('--main-stage', action='store_true', help='enable the optional Main Stage UI on seat 1')
     a = ap.parse_args()
     if a.friends:
@@ -93,6 +96,10 @@ def main():
         for i, line in enumerate(lines):
             d = out / f'p{i + 1}'
             (d / 'user').mkdir(parents=True, exist_ok=True)
+            if a.quick_chat:   # a made-up account: hidden runs never reach Slippi's servers
+                (d / 'user' / 'user.json').write_text(json.dumps({
+                    'uid': f'qctest{i + 1}', 'playKey': f'qctestkey{i + 1}', 'displayName': f'QcTest{i + 1}',
+                    'connectCode': f'QCT#{i + 1}', 'chatMessages': [f'P{i + 1} says {n}' for n in range(16)]}), encoding='utf-8')
             if a.friends:   # the code entry's suggestion is the other player's code
                 # Full-width, as the game itself saves a code it played (two bytes each in its text).
                 other = ''.join(chr(ord(c) + 0xFEE0) if '!' <= c <= '~' else c for c in lines[1 - i][4])
@@ -173,6 +180,12 @@ def main():
         row = {'signed_in': signed.group(1) if signed else None, 'opponent_found': found,
                'online_frames': max(frames) if frames else 0, 'checksums_compared': compared, 'mismatched': mism,
                'slippi_servers': 'mm.slippi.gg' in text, 'stdio_or_ring': ('YouGame mode (stdio bridge' in text or 'directAttach' in text)}
+        if a.quick_chat:   # 'quick chat: port N uses ...' lines (hidden test runs name the first message)
+            uses = dict(re.findall(r"quick chat: port (\d) uses (.+)", text))
+            row['quick_chat'] = uses
+            # The ticket's ports are not known in advance: this game's own port shows its messages, the other its peer's.
+            mine, theirs = f"'P{i + 1} says 0'", f"'P{2 - i} says 0'"
+            ok &= sorted(v.split(' (first ')[-1].rstrip(')') for v in uses.values()) == sorted([mine, theirs])
         results[f'p{i + 1}'] = row
         ok &= bool(signed) and found and row['online_frames'] > 600 and mism == 0 and not row['slippi_servers'] and not row['stdio_or_ring']
     results['tickets'] = [{'user': t['user'], 'queue': t['body'].get('queue'), 'build': t['body'].get('build'),

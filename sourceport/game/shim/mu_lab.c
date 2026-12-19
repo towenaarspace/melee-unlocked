@@ -192,18 +192,71 @@ static void lab_advantage_frame(Fighter* fd)
 }
 
 /* Any human's D-pad press this frame (the training dummy's port is ignored by the game anyway). */
+/* The D-pad keys held last frame, kept outside the game's memory (excluded from snapshots below). The game's own
+ * "pressed" bits compare against its previous buttons, which a load brings back from the saved frame: a key still
+ * held through a load read as a new press on the next frame, loaded again, and so on for ever (ZETETIK 12-18 on
+ * 1.0.96, "D-pad training mode freeze": state loaded / playing back every frame until he quit). */
+static u32 lab_held_prev;
+/* After a lab save or load, its keys wait until every D-pad key has been seen released for two frames: a load brings
+ * back the saved frame's buttons, so held keys flicker between pressed and released for a few frames and each
+ * flicker was a new load or save (12-18 test: holding Left gave a load and a save every few frames). Outside the
+ * game's memory like the rest of the lab's bookkeeping. */
+static int lab_wait_release;
+/* MELEE_LAB_HOLD=<start>:<frames>:<l|r|u|d>[,...] (tests only): a key held from real frame <start> of the session for
+ * <frames> frames. Counted outside the game's memory, so a load (which rewinds the game's frame count and an input
+ * script's timing) cannot replay it: the only way to hold a key through a load in a hidden run. */
+static int lab_real_frame;
+static u32 lab_test_held(void)
+{
+    static int parsed, n, start[8], len[8];
+    static u32 key[8];
+    u32 held = 0;
+    int i;
+    if (!parsed) {
+        const char* v = mu_test_getenv("MELEE_LAB_HOLD");
+        parsed = 1;
+        while (v != NULL && *v && n < 8) {
+            int a = 0, b = 0;
+            while (*v >= '0' && *v <= '9') a = a * 10 + (*v++ - '0');
+            if (*v == ':') v++;
+            while (*v >= '0' && *v <= '9') b = b * 10 + (*v++ - '0');
+            if (*v == ':') v++;
+            key[n] = *v == 'l' ? HSD_PAD_DPADLEFT : *v == 'r' ? HSD_PAD_DPADRIGHT : *v == 'u' ? HSD_PAD_DPADUP : HSD_PAD_DPADDOWN;
+            if (*v) v++;
+            start[n] = a; len[n] = b; n++;
+            if (*v == ',') v++;
+        }
+    }
+    for (i = 0; i < n; i++)
+        if (lab_real_frame >= start[i] && lab_real_frame < start[i] + len[i]) held |= key[i];
+    return held;
+}
+
 static u32 lab_pressed(void)
 {
-    u32 pressed = 0;
+    const u32 keys = HSD_PAD_DPADDOWN | HSD_PAD_DPADUP | HSD_PAD_DPADLEFT | HSD_PAD_DPADRIGHT;
+    u32 held = 0, pressed;
     int port;
     /* Menus renew the copy status; a match renews the game status (lb_80019900) instead. */
     for (port = 0; port < 4; port++) {
         if (HSD_PadCopyStatus[port].err == 0) {
-            pressed |= HSD_PadCopyStatus[port].trigger;
+            held |= HSD_PadCopyStatus[port].button;
         }
         if (HSD_PadGameStatus[port].err == 0) {
-            pressed |= HSD_PadGameStatus[port].trigger;
+            held |= HSD_PadGameStatus[port].button;
         }
+    }
+    lab_real_frame++;
+    held |= lab_test_held();
+    held &= keys;
+    pressed = held & ~lab_held_prev;   /* a key counts once, on the frame it goes down */
+    lab_held_prev = held;
+    if (lab_wait_release) {
+        lab_wait_release = held ? 1 : lab_wait_release + 1;
+        if (lab_wait_release <= 3) {
+            return 0;
+        }
+        lab_wait_release = 0;
     }
     return pressed;
 }
@@ -390,6 +443,7 @@ void mu_lab_frame_begin(void)
         if (lab_saved && lab_rec_len > 0 && lab_loop()) {
             mu_alarms_hold();
             lab_command(CMD_LAB_LOAD);
+            lab_wait_release = 1;
             lab_keys_clear();
         lab_keys_clear();
             mu_alarms_release();
@@ -401,7 +455,7 @@ void mu_lab_frame_begin(void)
         if (lab_mode == LAB_RECORDING) {
             lab_mode = LAB_IDLE;
             OSReport("[lab] recording stopped, %d frames\n", lab_rec_len);
-        } else if ((lab_keys_clear(), lab_command(CMD_LAB_SAVE)) == 0) {
+        } else if ((lab_keys_clear(), lab_wait_release = 1, lab_command(CMD_LAB_SAVE)) == 0) {
             lab_saved = 1;
             lab_mode = LAB_RECORDING;
             lab_rec_len = 0;
@@ -411,19 +465,21 @@ void mu_lab_frame_begin(void)
     } else if ((pressed & HSD_PAD_DPADUP) && lab_saved && lab_rec_len > 0) {
         mu_alarms_hold();
         lab_command(CMD_LAB_LOAD);
+            lab_wait_release = 1;
         lab_keys_clear();
         mu_alarms_release();
         lab_mode = LAB_PLAYING;
         lab_pos = 0;
         OSReport("[lab] playing back %d frames\n", lab_rec_len);
     } else if (pressed & HSD_PAD_DPADRIGHT) {
-        if ((lab_keys_clear(), lab_command(CMD_LAB_SAVE)) == 0) {
+        if ((lab_keys_clear(), lab_wait_release = 1, lab_command(CMD_LAB_SAVE)) == 0) {
             lab_saved = 1;
             OSReport("[lab] state saved\n");
         }
     } else if ((pressed & HSD_PAD_DPADLEFT) && lab_saved) {
         mu_alarms_hold();   /* timers are hardware: they keep their schedule through a load */
         lab_command(CMD_LAB_LOAD);
+            lab_wait_release = 1;
         lab_keys_clear();
         mu_alarms_release();
         lab_mode = LAB_IDLE;   /* a plain return stops any recording or playback */
@@ -799,7 +855,10 @@ MU_EXCLUSIONS(lab,
               MU_EXCLUDE(lab_mode),
               MU_EXCLUDE(lab_pos),
               MU_EXCLUDE(dummy_logs),
-              MU_EXCLUDE(lab_loop_pending))
+              MU_EXCLUDE(lab_loop_pending),
+              MU_EXCLUDE(lab_held_prev),
+              MU_EXCLUDE(lab_wait_release),
+              MU_EXCLUDE(lab_real_frame))
 
 /* MELEE_TEST_CLASSIC_STAGE=<n> (tests only): Classic starts at stage index n (5 is Snag the Trophies)
  * so a hidden run can reach a later stage. Unset for players: -1, the normal start. */

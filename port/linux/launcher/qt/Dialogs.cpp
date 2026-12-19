@@ -261,7 +261,7 @@ void create_room(QWidget* parent) {
   privacy->setCurrentIndex(1);
   auto* size = new QComboBox(&d);
   for (int n = 2; n <= 6; ++n) size->addItem(L10a(QStringLiteral("%1 players")).arg(n), n);
-  size->setCurrentIndex(2);
+  size->setCurrentIndex(4);   // 6 players (12-18: 3v3 fits; a 4 limit closed seats 5 and 6)
   auto* pass = new QLineEdit(&d);
   pass->setPlaceholderText(L10(QStringLiteral("None")));
   pass->setMaxLength(24);

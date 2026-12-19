@@ -118,7 +118,21 @@ struct Archive {
     if (type==0) return follow(0,0)&&follow(4,0)&&follow(8,2); // joint / AObj; RObj remains generic
     if (type==1) return follow(0,1)&&follow(4,1)&&follow(8,4); // material joint / MatAnim
     if (type==2) return follow(8,3); // AObj / FObj
-    if (type==4) return follow(0,4)&&follow(4,2); // MatAnim; texture/render animations remain generic
+    if (type==4) {   // MatAnim; texture/render animations remain generic
+      // The pictures a texture animation swaps in (HSD_TexAnim +12 image and +16 palette descriptor
+      // tables, their counts at +20/+22) are drawing only: no stage code reads them. Their frames
+      // and tables stay compared as before.
+      for (uint32_t t = pointers.count(at + 8) ? get(at + 8) : 0, guard = 0; t && guard < 256 && bounds(t, 24); ++guard) {
+        for (uint32_t k : {12u, 16u}) {
+          if (!pointers.count(t + k)) continue;
+          const uint32_t table = get(t + k), count = k == 12 ? get(t + 20) >> 16 : get(t + 20) & 0xFFFF;
+          for (uint32_t j = 0; j < count && j < 256 && bounds(table + j * 4, 4); ++j)
+            if (pointers.count(table + j * 4)) visual_offsets.insert(get(table + j * 4));
+        }
+        t = pointers.count(t) ? get(t) : 0;
+      }
+      return follow(0,4)&&follow(4,2);
+    }
     if (!follow(0,3)) return false;
     const uint32_t len=get(at+4);
     if (!len || len>size || !pointers.count(at+16) || !bounds(get(at+16),len)) return false;

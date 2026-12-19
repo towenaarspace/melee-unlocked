@@ -501,6 +501,85 @@ inline bool graft_visuals(const std::vector<uint8_t>& clean, const std::vector<u
     }
   }
 
+  // 2d. Pictures of texture animations: a model paired joint by joint keeps the original's material
+  //     animations (their timing stays the original's), but the pictures a texture animation swaps in
+  //     only draw. Where the skin's material animation has the same shape, each picture slot shows
+  //     the skin's picture: Randall's faces on Yoshi's Story are GrdStoryPRiftA/B/C, swapped by model
+  //     2's material animation, and a recoloured Randall (impx) stayed the standard one online.
+  std::map<uint32_t, uint32_t> picture_of;   // original table slot -> the skin's descriptor
+  {
+    auto clean_reach = [&](uint32_t from, std::set<uint32_t>& reach) {
+      std::vector<uint32_t> pending{from};
+      while (!pending.empty()) {
+        const uint32_t at = pending.back(); pending.pop_back();
+        if (gameplay_b.count(at) || b.joint_offsets.count(at) || at >= b.size || shared_root.count(at)) return false;
+        if (!reach.insert(at).second) continue;
+        const uint32_t n = b.extent(at);
+        if (b.externs.lower_bound(at) != b.externs.end() && b.externs.lower_bound(at)->first < uint64_t(at) + n) return false;
+        for (auto p = b.pointers.lower_bound(at); p != b.pointers.end() && *p < uint64_t(at) + n; ++p) pending.push_back(b.get(*p));
+        if (reach.size() > 4096) return false;
+      }
+      return true;
+    };
+    // The same picture: descriptor words and the data each of its pointers leads to, byte for byte.
+    auto same_picture = [&](uint32_t x, uint32_t y) {
+      const uint32_t n = a.extent(x);
+      if (!n || n != b.extent(y)) return false;
+      for (uint32_t k = 0; k + 4 <= n; k += 4) {
+        const bool pa = a.pointers.count(x + k) != 0, pb = b.pointers.count(y + k) != 0;
+        if (pa != pb) return false;
+        if (!pa) { if (a.get(x + k) != b.get(y + k)) return false; continue; }
+        const uint32_t da = a.get(x + k), db = b.get(y + k), m = a.extent(da);
+        if (!m || m != b.extent(db) || std::memcmp(a.bytes.data() + 32ull + da, b.bytes.data() + 32ull + db, m)) return false;
+      }
+      return true;
+    };
+    auto pictures = [&](uint32_t ta, uint32_t tb) {   // two texture animation chains
+      for (uint32_t guard = 0; guard < 256 && ta && tb && a.bounds(ta, 24) && b.bounds(tb, 24); ++guard) {
+        for (uint32_t k : {12u, 16u}) {
+          const uint32_t na = k == 12 ? a.get(ta + 20) >> 16 : a.get(ta + 20) & 0xFFFF;
+          const uint32_t nb = k == 12 ? b.get(tb + 20) >> 16 : b.get(tb + 20) & 0xFFFF;
+          if (na != nb || !a.pointers.count(ta + k) || !b.pointers.count(tb + k)) continue;
+          const uint32_t xa = a.get(ta + k), xb = b.get(tb + k);
+          for (uint32_t j = 0; j < na && j < 256 && a.bounds(xa + j * 4, 4) && b.bounds(xb + j * 4, 4); ++j) {
+            const uint32_t sa = xa + j * 4, sb = xb + j * 4;
+            if (!a.pointers.count(sa) || !b.pointers.count(sb) || picture_of.count(sa)) continue;
+            if (same_picture(a.get(sa), b.get(sb))) continue;
+            std::set<uint32_t> reach;
+            if (!clean_reach(b.get(sb), reach)) continue;
+            picture_of[sa] = b.get(sb);
+            copy.insert(reach.begin(), reach.end());
+          }
+        }
+        ta = a.pointers.count(ta) ? a.get(ta) : 0;
+        tb = b.pointers.count(tb) ? b.get(tb) : 0;
+      }
+    };
+    // Material animation joints {child +0, next +4, material animation +8}; material animations
+    // {next +0, joint animation +4, texture animation +8}; walked side by side while both have them.
+    std::set<std::pair<uint32_t, uint32_t>> seen;
+    std::function<void(uint32_t, uint32_t, unsigned)> joints = [&](uint32_t ja, uint32_t jb, unsigned depth) {
+      if (depth > 256 || !a.bounds(ja, 12) || !b.bounds(jb, 12) || !seen.emplace(ja, jb).second || seen.size() > 16384) return;
+      for (uint32_t ma = a.pointers.count(ja + 8) ? a.get(ja + 8) : 0, mb = b.pointers.count(jb + 8) ? b.get(jb + 8) : 0, guard = 0;
+           guard < 256 && ma && mb && a.bounds(ma, 16) && b.bounds(mb, 16); ++guard) {
+        if (a.pointers.count(ma + 8) && b.pointers.count(mb + 8)) pictures(a.get(ma + 8), b.get(mb + 8));
+        ma = a.pointers.count(ma) ? a.get(ma) : 0;
+        mb = b.pointers.count(mb) ? b.get(mb) : 0;
+      }
+      for (uint32_t k : {0u, 4u})
+        if (a.pointers.count(ja + k) && b.pointers.count(jb + k)) joints(a.get(ja + k), b.get(jb + k), depth + 1);
+    };
+    for (uint32_t i = 0; i < count; ++i) {
+      if (whole_from.count(i)) continue;
+      const uint32_t pa = a.get(ha + 8) + i * 52 + 8, pb = b.get(hb + 8) + i * 52 + 8;
+      if (!a.pointers.count(pa) || !b.pointers.count(pb)) continue;
+      for (uint32_t la = a.get(pa), lb = b.get(pb), j = 0; j < 256 && a.bounds(la, 4) && b.bounds(lb, 4); ++j, la += 4, lb += 4) {
+        if (!a.pointers.count(la) || !b.pointers.count(lb)) break;
+        joints(a.get(la), b.get(lb), 0);
+      }
+    }
+  }
+
   // 3. Lay the copied objects out after the original data: contiguous runs stay together, and each
   //    keeps its position modulo 32 (texture data must stay 32-byte aligned).
   std::vector<uint8_t> data(clean.begin() + 32, clean.begin() + 32 + a.size);
@@ -590,6 +669,10 @@ inline bool graft_visuals(const std::vector<uint8_t>& clean, const std::vector<u
     }
     whole_models.insert(i);
   }
+  for (const auto& [slot, desc] : picture_of) {
+    unhooked.insert(a.get(slot));
+    put(data, slot, moved.at(desc)); relocs.insert(slot);
+  }
   // Every original object that lost its pointer keeps one, in a table nothing reads: the archive's
   // object bounds (each object ends where the next pointed-to one starts) then stay the original's,
   // and the gameplay tables beside an unhooked model are measured as before.
@@ -672,6 +755,7 @@ inline bool graft_visuals(const std::vector<uint8_t>& clean, const std::vector<u
           std::to_string(kept) + " keep the original mesh; " + std::to_string(used.size()) + " of the skin's " +
           std::to_string(all.size()) + " meshes drawn";
   if (!scenery_joints.empty()) *note += "; " + std::to_string(scenery_joints.size()) + " joints of added scenery";
+  if (!picture_of.empty()) *note += "; " + std::to_string(picture_of.size()) + " animated pictures from the skin";
   if (!whole_models.empty()) {
     *note += "; the skin's own model";
     for (uint32_t i : whole_models) *note += " " + std::to_string(i);

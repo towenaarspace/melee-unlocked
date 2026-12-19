@@ -1265,9 +1265,12 @@ void test_tick() {
   const double t = (double)(now - g_available_since) / 1000.0;
   for (Step& s : g_steps) {
     if (s.done || t < s.at) continue;
+    // "roomsay" (tests on production): a room line, sent only once this player is in a room or its match, and never
+    // while the public channel would take it; it waits until then (so a test line can't reach real players).
+    if (s.what == "roomsay" && (public_target_locked() || !(g_room || (g_session_on && g_session.match)))) continue;
     s.done = true;
     host::log("chat: test step %s at %.1f s", s.what.c_str(), t);
-    if (s.what == "say" || s.what == "team") send_locked(s.text, s.what == "team", -1);
+    if (s.what == "say" || s.what == "team" || s.what == "roomsay") send_locked(s.text, s.what == "team", -1);
     else if (s.what == "burst") for (int k = 0; k < 5; ++k) send_locked(s.text + " " + std::to_string(k + 1), false, -1);
     else if (s.what == "mute") {
       bool found = false;
