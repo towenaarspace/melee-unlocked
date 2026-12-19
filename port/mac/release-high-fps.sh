@@ -50,9 +50,10 @@ fi
 step "Preparing the native Melee sources"
 decomp=sourceport/extern/melee
 if ! python3 tools/prepare_native_sources.py; then
-  # Left half-prepared (for example after a stash): everything outside the pinned commit is patch output.
+  # Left half-prepared (for example after a stash): everything outside the pinned commit is patch output,
+  # including src/Runtime/eabi_save_restore.s, which the sources' own *.s rule ignores (hence -x).
   echo "Resetting $decomp to its pinned commit and preparing again"
-  git -C "$decomp" checkout -q -- . && git -C "$decomp" clean -fdq
+  git -C "$decomp" checkout -q -- . && git -C "$decomp" clean -fdqx
   python3 tools/prepare_native_sources.py
 fi
 
