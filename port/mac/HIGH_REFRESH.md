@@ -10,6 +10,10 @@ Metal is the default for standalone Mac windows. Older automatic profiles move t
 
 The first run creates **port-settings-optimized.ini** beside the normal settings file. It seeds this profile from the earlier high-refresh profile if present, otherwise from the regular profile. Defaults are Match monitor, 2× internal resolution, VSync and supersampling off, FPS counter on. The normal game's saves, replays and launcher folders remain shared.
 
+## Release in one step
+
+`bash port/mac/release-high-fps.sh` runs every step below: it prepares the native sources, cross-compiles the game library in build-mac-input, builds the Squad Strike host and the launcher, packages and checks the High FPS app, and zips it with SHA256SUMS.txt into dist/high-fps-VERSION. Add `--experimental N` for a prerelease. Add `--publish notes.md` to publish it on the fork from a clean, pushed main. A stable build becomes the Latest release. The in-app updater ignores High FPS releases.
+
 ## Build and verify
 
 Use the Mac full-host prerequisites in README.md, including the matching generated headers, SDL2 and Mac-compatible game library. With the game library, matching snapshot exclusions and Sys directory in build-mac-input, run `python3 -B port/mac/build_full.py --squad-strike` to compile and package the host. Use the native game build described in M7-0956.md with the current source and Squad Strike enabled. Set GAME to build-mac-full-squad/MeleeUnlocked.app. The launcher packaging script needs Homebrew xdelta and xz. Replay video export uses the local FFmpeg executable at /opt/homebrew/bin/ffmpeg or /usr/local/bin/ffmpeg. Keep all game assets, generated binaries, local profiles, logs and replays outside Git.
