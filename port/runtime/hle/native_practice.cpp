@@ -11,6 +11,7 @@
 #include "practice_cpu.h"
 #include "practice_ghosts.h"
 #include "slippi_online.h"
+#include "chat.h"
 #include "yougame_link.h"
 #include "yougame_console_engine.h"
 #include "yougame_console_entry.h"
@@ -2249,19 +2250,35 @@ void tick() {
     }
     if (friends_action.kind != LauncherFriendsActionKind::None) {
       const auto now = std::chrono::steady_clock::now();
-      if (now - friends_action.queued > std::chrono::minutes(2)) {
+      // Benji4Melee 12-18 ("it says I'm joining but does nothing", while on Unranked): a request that waits says so
+      // once, and one that runs out says why, instead of nothing at all. A match in progress keeps it 10 minutes.
+      const bool match_running = slippi::online::session_mode() >= 0 && !slippi::online::searching_only();
+      if (now - friends_action.queued > (match_running ? std::chrono::minutes(10) : std::chrono::minutes(2))) {
         std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
         if (g_launcher_friends_action.queued == friends_action.queued) g_launcher_friends_action = {};
         host::log("launcher Friends room: request expired while the game was busy");
+        chat::system_note(friends_action.kind == LauncherFriendsActionKind::Join
+                              ? "Couldn't join the Friends room while the game was busy. Accept the invite again."
+                              : "Couldn't open the Friends room while the game was busy. Try Create room again.");
+      } else if (g_lifecycle.phase() == Phase::Searching && slippi::online::searching_only() && yougame::identity().ok) {
+        // The game's own search (Play buttons, play while practicing): an accepted invite stops it first, then the
+        // request goes on from the select or the menu as below. Once every 2 s while the stop is on its way.
+        static std::chrono::steady_clock::time_point stop_sent{};
+        if (now - stop_sent > std::chrono::seconds(2)) {
+          stop_sent = now;
+          host::log("launcher Friends room: an accepted invite stops the search");
+          submit_cancel();
+        }
       } else if (major == kOnlineMajor && g_lifecycle.phase() == Phase::Idle &&
                  ((slippi::online::session_mode() < 0 && !slippi::online::arena_match_status().active) ||
-                  slippi::online::friends_lobby_between_matches()) &&
+                  slippi::online::friends_lobby_between_matches() || slippi::online::searching_only()) &&
                  yougame::identity().ok) {
         // Only when the room can then be opened (signed in to YouGame): a request that can't be carried out never
         // takes the player off a select (Capri, 1.0.60: after Create room, every mode bounced back to the menu).
         // A Friends room's select holds its room's search: a typed code from it (or the launcher's Join) leaves
         // that room on the way to the next one, never during its match or its setup.
-        host::log("launcher Friends room: leaving the idle online select before entering the room");
+        host::log("launcher Friends room: leaving the %s online select before entering the room",
+                  slippi::online::searching_only() ? "searching" : "idle");
         request_major(1);
         return;
       } else if (major == 1 && g_bridge && g_friend_menu_ticks >= (friends_action.from_menu ? 1u : 120u) &&

@@ -354,6 +354,38 @@ struct ChatMention { std::wstring name; double x, y, w, h; };
 std::vector<std::string> g_react_line_ids;                            // A_REACT_LINE / A_REACT_ADD arg -> message id
 std::vector<std::pair<std::string, std::string>> g_react_chip_hits;   // A_REACT_CHIP arg -> (message id, emoji)
 std::string g_pick_react_id;
+// Owner 12-18 ("I can't highlight text in the chat in the launcher, need to be able to highlight and copy paste"): a drag
+// over the public chat's messages selects them (whole messages), Ctrl+C copies them oldest first, a click clears it.
+std::string g_sel_a, g_sel_b;                 // the messages the drag started and ended on (ids)
+bool g_sel_drag = false, g_sel_moved = false;
+POINT g_sel_from{};
+struct SelRow { std::string id; double y0, y1; };
+std::vector<SelRow> g_sel_rows;               // the messages drawn this paint (DIP), for the drag
+std::wstring g_sel_copy;                      // the selection's text, made each paint
+std::string sel_row_at(double y) {
+  for (const auto& r : g_sel_rows) if (y >= r.y0 && y < r.y1) return r.id;
+  if (!g_sel_rows.empty()) {   // past the first or last message drawn: the nearest one
+    const auto lo = std::min_element(g_sel_rows.begin(), g_sel_rows.end(), [](auto& a, auto& b) { return a.y0 < b.y0; });
+    const auto hi = std::max_element(g_sel_rows.begin(), g_sel_rows.end(), [](auto& a, auto& b) { return a.y1 < b.y1; });
+    if (y < lo->y0) return lo->id;
+    if (y >= hi->y1) return hi->id;
+  }
+  return {};
+}
+void sel_clear() { g_sel_a.clear(); g_sel_b.clear(); g_sel_copy.clear(); }
+bool sel_copy_to_clipboard(HWND w) {
+  if (g_sel_copy.empty() || !OpenClipboard(w)) return false;
+  EmptyClipboard();
+  const size_t bytes = (g_sel_copy.size() + 1) * sizeof(wchar_t);
+  bool ok = false;
+  if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+    std::memcpy(GlobalLock(h), g_sel_copy.c_str(), bytes); GlobalUnlock(h);
+    ok = SetClipboardData(CF_UNICODETEXT, h) != nullptr;
+    if (!ok) GlobalFree(h);
+  }
+  CloseClipboard();
+  return ok;
+}
 bool g_pick_open = false;
 double g_pick_x = 0, g_pick_y = 0;   // the button the panel opens over (mockup units)                                          // the picker adds a reaction to this message
 void beta_react_action(int a, int arg);
@@ -687,6 +719,22 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   };
   const double x = kChatL + 14, right = kChatL + kChatW - 16, content_x = x + 36, content_w = right - content_x;
   { RECT clip = R(x - 6, top, right - x + 14, msg_bottom - top); POINT org{}; GetViewportOrgEx(dc, &org); OffsetRect(&clip, org.x, org.y); ctext::batch_begin(clip); }
+  // The selection (g_sel_a..g_sel_b): its range in the lines and its text, oldest first, names when it spans messages.
+  g_sel_rows.clear(); g_sel_copy.clear();
+  long long sel_lo = -1, sel_hi = -1;
+  if (!g_sel_a.empty()) {
+    long long ia = -1, ib = -1;
+    for (size_t k = 0; k < pc.lines.size(); ++k) { if (pc.lines[k].id == g_sel_a) ia = (long long)k; if (pc.lines[k].id == g_sel_b) ib = (long long)k; }
+    if (ia >= 0 && ib >= 0) {
+      sel_lo = std::min(ia, ib); sel_hi = std::max(ia, ib);
+      for (long long k = sel_lo; k <= sel_hi; ++k) {
+        const auto& l = pc.lines[(size_t)k];
+        if (sel_hi > sel_lo) g_sel_copy += l.name + L": ";
+        g_sel_copy += l.body;
+        if (k < sel_hi) g_sel_copy += L"\r\n";
+      }
+    }
+  }
   for (auto it = pc.lines.rbegin(); it != pc.lines.rend(); ++it) {
     const int64_t line_ms = ms_of(*it);
     if (g_pub_scroll <= 0 && !draw_newer_rooms(line_ms)) break;   // the join cards ride with the newest lines only
@@ -708,6 +756,11 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     if (y < msg_bottom) {
       const int saved = SaveDC(dc);
       IntersectClipRect(dc, X(x - 6), X(top), X(right + 8), X(msg_bottom));
+      {   // the selection's highlight under the message, and where it is for the drag
+        const long long k_ix = (long long)(pc.lines.rend() - it) - 1;
+        if (sel_lo >= 0 && k_ix >= sel_lo && k_ix <= sel_hi) fill_box(dc, x - 6, y + 1, right - x + 12, h - 2, 4, RGB(0x2D, 0x45, 0x78));
+        g_sel_rows.push_back({it->id, y, y + h});
+      }
       const bool me_named = !it->mine && names_me(it->body);
       if (!grouped && is_hot(A_PLAYER_MENU,kChatHitBase+(int)g_chat_hit_codes.size()) && !it->mine && !me_named) {
         fill_box(dc,x-6,y+3,right-x+12,h-5,7,P.raised);

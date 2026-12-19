@@ -1590,6 +1590,17 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_MOUSEMOVE: {
+      if (g_sel_drag) {   // a drag over the chat's messages: the selection follows the pointer (owner 12-18)
+        if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) g_sel_drag = false;
+        else {
+          const POINT q{(short)LOWORD(lp), (short)HIWORD(lp)};
+          if (std::abs(q.x - g_sel_from.x) + std::abs(q.y - g_sel_from.y) > 4) g_sel_moved = true;
+          const std::string id = sel_row_at(q.y * 96.0 / dpi());
+          if (!id.empty() && id != g_sel_b) g_sel_b = id;
+          invalidate_chat(w);
+          return 0;
+        }
+      }
       if (g_split_drag) {   // M8 / M10: the divider between the rooms and the chat follows the pointer while held
         const bool held = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (g_press_script && g_press_held);
         if (!held) { g_split_drag = false; if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); }
@@ -1623,6 +1634,10 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       if (!g_tracking && !scripted) { TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, w, 0}; TrackMouseEvent(&t); g_tracking = true; }
       return 0;
     }
+    case WM_KEYDOWN:   // Ctrl+C copies the chat messages selected with a drag; Esc lets the selection go
+      if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) && !g_sel_copy.empty()) { if (sel_copy_to_clipboard(w)) toast(L"Copied"); return 0; }
+      if (wp == VK_ESCAPE && !g_sel_a.empty()) { sel_clear(); invalidate_chat(w); return 0; }
+      break;
     case WM_MOUSELEAVE: g_tracking = false; if (g_hot >= 0) { g_hot = -1; g_hot_act = -1; InvalidateRect(w, nullptr, FALSE); } return 0;
     case WM_SETCURSOR:
       if (LOWORD(lp) == HTCLIENT) {
@@ -1635,6 +1650,20 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
       POINT p{(short)LOWORD(lp), (short)HIWORD(lp)};
       g_click = p;
+      // A press on a message in the public chat (not on a name, button or chip) starts a selection (owner 12-18).
+      if (g_beta && PtInRect(&g_pub_area, p) && !(wp & 0x4000)) {
+        int top_act = -1;
+        for (int i = (int)g_hits.size() - 1; i >= 0; --i) if (PtInRect(&g_hits[i].r, p)) { top_act = g_hits[i].act; break; }
+        if (top_act == -1 || top_act == A_REACT_LINE) {
+          const std::string id = sel_row_at(p.y * 96.0 / dpi());
+          if (!id.empty()) {
+            g_sel_a = g_sel_b = id; g_sel_drag = true; g_sel_moved = false; g_sel_from = p;
+            SetCapture(w); SetFocus(w); invalidate_chat(w);
+            return 0;
+          }
+        }
+      }
+      if (!g_sel_a.empty()) { sel_clear(); invalidate_chat(w); }
       if (g_pick_open) {
         const auto hover = std::find_if(g_hits.rbegin(), g_hits.rend(), [&](const auto& h) { return PtInRect(&h.r, p); });
         if (hover == g_hits.rend() || (hover->act != A_DM_PICK && hover->act != A_DM_PICK_KEEP && hover->act != A_DM_PICK_ITEM)) {
@@ -1665,7 +1694,14 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       }
       return 0;
     }
-    case WM_LBUTTONUP: g_dm_drag.clear(); if (std::exchange(g_split_drag, false) && g_main) SetTimer(g_main, 0x5A1E, 300, nullptr);   // the divider saved (launcher.ini roomsplit)
+    case WM_LBUTTONUP:
+      if (std::exchange(g_sel_drag, false)) {   // a click without a drag selects nothing
+        if (!g_sel_moved) sel_clear();
+        if (GetCapture() == w) ReleaseCapture();
+        invalidate_chat(w);
+        return 0;
+      }
+      g_dm_drag.clear(); if (std::exchange(g_split_drag, false) && g_main) SetTimer(g_main, 0x5A1E, 300, nullptr);   // the divider saved (launcher.ini roomsplit)
       press_release(); if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_RBUTTONDOWN: {   // the lobby beta: a right click on a player opens their menu (PF2)
       if (!g_beta) break;
@@ -1755,6 +1791,11 @@ void show() {
         return done;
       }
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
+      // Ctrl+C in the box with nothing selected in it: the chat messages selected with a drag (owner 12-18)
+      if (m == WM_KEYDOWN && wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) && !g_sel_copy.empty()) {
+        DWORD s0 = 0, s1 = 0; SendMessageW(e, EM_GETSEL, (WPARAM)&s0, (LPARAM)&s1);
+        if (s0 == s1) { if (sel_copy_to_clipboard(GetParent(e))) toast(L"Copied"); return 0; }
+      }
       // Tab: the next channel (All, Party, each friend's conversation; owner 12-08)
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_TAB) return DLGC_WANTALLKEYS;
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_ESCAPE && (!g_edit_id.empty() || !g_reply_to.empty())) return DLGC_WANTALLKEYS;

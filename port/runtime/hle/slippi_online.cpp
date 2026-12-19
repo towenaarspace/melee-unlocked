@@ -3838,6 +3838,10 @@ int session_mode() {
   if (!session) return host::netplay::session_mode();   // a peer-to-peer session, or -1
   return (int)g_last_search.mode;
 }
+bool searching_only() {
+  return g_matchmaking && g_matchmaking->IsSearching() && g_matchmaking->GetMatchmakeState() != Matchmaking::CONNECTION_SUCCESS &&
+         !g_in_online_match && !g_play_session_active && !g_warmup_parked && !g_search_away;
+}
 int session_mode_or_parked() { return g_warmup_parked || g_search_away ? (int)g_last_search.mode : session_mode(); }
 
 // ---------------------------------------------------------------- kept search

@@ -136,6 +136,9 @@ std::vector<int> remote_pings_ms();
 // character select screen and the match itself, so a feature can be gated on the mode before the
 // match starts rather than only once it is running.
 int session_mode();
+// Only searching (Unranked, Ranked, Direct...): no opponent found yet, no match being set up or played. A Friends
+// room invite accepted in the launcher leaves such a search (Benji4Melee 12-18: "it says I'm joining but does nothing").
+bool searching_only();
 // In-game player slot of the local player in an online match (0..3).
 int local_player_index();
 // True while the game is polling the online menus (mode select, the online character select screen,
