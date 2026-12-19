@@ -1,6 +1,6 @@
 #!/bin/bash
 # Keeps the Apple Silicon launcher's releases in step with the official ones (.github/workflows/mac-launcher.yml on
-# this fork's main branch runs it on a macOS runner, on mac-launcher-port). It merges the newest official release
+# this fork runs it on a macOS runner, on main). It merges the newest official release
 # tag into this branch (the Mac revision starts again at 0), and when no mac-launcher-v<version> release exists for
 # the result, builds it with package-launcher.sh, pushes the branch and publishes the release with its zip. The
 # launcher's updater (port/runtime/host/updater_mac.inl) installs it from there. A merge conflict opens an issue
@@ -15,7 +15,7 @@ release_title() {
 }
 FORK="${FORK:-towenaarspace/melee-unlocked-macos-native}"
 UPSTREAM="${UPSTREAM:-hero88go/melee-unlocked}"
-BRANCH="${BRANCH:-mac-launcher-port}"
+BRANCH="${BRANCH:-main}"
 DRY_RUN="${DRY_RUN:-0}"
 git config user.name "github-actions[bot]"
 git config user.email "41898283+github-actions[bot]@users.noreply.github.com"

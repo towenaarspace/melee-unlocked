@@ -1,6 +1,4 @@
-# Builds and publishes the Apple Silicon launcher (branch mac-launcher-port) after each official release.
-# The work is in port/mac/launcher/ci-release.sh on that branch; this file lives on main because GitHub only runs
-# scheduled workflows from the default branch.
+# Builds and publishes the Apple Silicon launcher from main after each official release (port/mac/launcher/ci-release.sh).
 name: Mac launcher release
 
 on:
@@ -29,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: mac-launcher-port
+          ref: main
           fetch-depth: 0
       - name: Merge, build and publish
         env:

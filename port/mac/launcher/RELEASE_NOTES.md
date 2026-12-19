@@ -36,7 +36,7 @@ Quit Dolphin and Slippi Dolphin first. With an official-mode adapter (`057e:0337
 
 ### Source
 
-Branch [`mac-launcher-port`](https://github.com/towenaarspace/melee-unlocked-macos-native/tree/mac-launcher-port) (`{COMMIT}`). Build with `bash port/mac/launcher/package-launcher.sh`, which needs Homebrew `qt`, `sdl2`, `sdl3` (for sdl2-compat), `curl`, `openssl@3`, `libusb`, `cmake` and `ninja`. Qt 6 is linked dynamically under the LGPLv3 (source at qt.io). The project's LICENSE and NOTICE are in `Contents/Resources`.
+Branch [`main`](https://github.com/towenaarspace/melee-unlocked-macos-native/tree/main) (`{COMMIT}`). Build with `bash port/mac/launcher/package-launcher.sh`, which needs Homebrew `qt`, `sdl2`, `sdl3` (for sdl2-compat), `curl`, `openssl@3`, `libusb`, `cmake` and `ninja`. Qt 6 is linked dynamically under the LGPLv3 (source at qt.io). The project's LICENSE and NOTICE are in `Contents/Resources`.
 
 **ZIP SHA-256**  
 `{SHA256}`
